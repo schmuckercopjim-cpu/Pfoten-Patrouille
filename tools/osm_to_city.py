@@ -252,6 +252,8 @@ for i, t in ntags.items():
     if t.get('amenity') == 'fountain': k = 'fountain'
     if t.get('railway') in ('halt', 'station'): k = 'station'
     if t.get('amenity') == 'bench': k = 'bench'
+    if t.get('amenity') == 'taxi': k = 'taxi'
+    if t.get('shop') == 'supermarket': k = 'supermarket'
     if k and inside(nodes[i]): pois.append(dict(k=k, name=t.get('name', ''), x=nodes[i][0], z=nodes[i][1]))
 
 # Straßenmöbel und Verkehrseinrichtungen (Punkte)
@@ -267,8 +269,46 @@ for i, t in ntags.items():
             if kind == 'crossing': f['c'] = t.get('crossing', 'marked')
             if kind == 'busstop' and t.get('name'): f['name'] = t['name']
             furn.append(f)
+# Buslinien (VOR): Haltestellen in Reihenfolge + Linienweg, nur der Teil im Kartenausschnitt
+def route_path(mem):
+    segs = [list(ways[r][0]) for ty, r, role in mem if ty == 'way' and role in ('', 'forward', 'backward') and r in ways]
+    if not segs: return []
+    cur = segs[0][:]
+    for sg in segs[1:]:
+        if not sg: continue
+        if sg[0] == cur[-1]: cur += sg[1:]
+        elif sg[-1] == cur[-1]: cur += sg[::-1][1:]
+        elif sg[0] == cur[0] and len(cur) == len(segs[0]): cur = cur[::-1] + sg[1:]
+        elif sg[-1] == cur[0] and len(cur) == len(segs[0]): cur = cur[::-1] + sg[::-1][1:]
+        else: cur += sg
+    return cur
+lines = {}
+for mem, t in rels:
+    if t.get('type') != 'route' or t.get('route') not in ('bus', 'train'): continue
+    ids = route_path(mem)
+    pts = [list(nodes[i]) for i in ids]
+    # nur zusammenhängendes Stück im Ausschnitt (größter Abschnitt)
+    best, cur = [], []
+    for p in pts:
+        if abs(p[0]) < 760 and -520 < p[1] < 640: cur.append(p)
+        else:
+            if len(cur) > len(best): best = cur
+            cur = []
+    if len(cur) > len(best): best = cur
+    if len(best) < 2: continue
+    stops = []
+    for ty, r, role in mem:
+        if ty == 'node' and r in nodes and role.startswith(('stop', 'platform')):
+            x, z = nodes[r]
+            if abs(x) < 760 and -520 < z < 640:
+                nm = ntags.get(r, {}).get('name', '')
+                if not any(math.hypot(x - s2['x'], z - s2['z']) < 25 for s2 in stops): stops.append(dict(name=nm, x=x, z=z))
+    key = (t.get('route'), t.get('ref'), t.get('to'))
+    L = sum(math.hypot(best[i + 1][0] - best[i][0], best[i + 1][1] - best[i][1]) for i in range(len(best) - 1))
+    if key in lines and lines[key]['len'] >= L: continue
+    lines[key] = dict(mode=t.get('route'), ref=t.get('ref'), name=t.get('name'), frm=t.get('from'), to=t.get('to'), op=t.get('operator'), path=[[round(x, 1), round(z, 1)] for x, z in best], stops=stops, len=round(L))
 addr = [dict(hn=t['addr:housenumber'], st=t.get('addr:street', ''), x=nodes[i][0], z=nodes[i][1]) for i, t in ntags.items() if 'addr:housenumber' in t and inside(nodes[i])]
-out = dict(furn=furn, addr=addr, attribution='Kartendaten © OpenStreetMap-Mitwirkende (ODbL)', origin=dict(lat=LAT0, lon=LON0), bounds=bounds,
+out = dict(lines=sorted(lines.values(), key=lambda l: (l['mode'], l['ref'] or '')), furn=furn, addr=addr, attribution='Kartendaten © OpenStreetMap-Mitwirkende (ODbL)', origin=dict(lat=LAT0, lon=LON0), bounds=bounds,
            buildings=buildings, roads=roads, areas=areas, barriers=barriers, drive=graph(DRIVE), walk=graph(WALK),
            rails=rails, train=train, creek=creek, trees=trees, pois=pois)
 json.dump(out, open(dst, 'w'), separators=(',', ':'), ensure_ascii=False)

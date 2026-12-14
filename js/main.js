@@ -363,6 +363,7 @@ function modelsFor(id) {
 
 async function startGame(id, resume = false) {
   stopGame();
+  intro?.stop(); intro = null;
   if (!resume) store.update((d) => { if (d.resume?.levelId === id) d.resume = null; });
   const load = $('#loading');
   const need = modelsFor(id).filter((n) => !M.loaded(n));
@@ -442,6 +443,7 @@ $('#s-custom').addEventListener('click', (e) => {
 // ------------------------------------------------------------ Stadt erkunden (freie 3D-Welt)
 async function startCity() {
   stopGame();
+  intro?.stop(); intro = null;
   const load = $('#loading');
   load.hidden = false; load.querySelector('.bar i').style.width = '30%';
   load.querySelector('p').textContent = 'Klosterneuburg wird aufgebaut …';

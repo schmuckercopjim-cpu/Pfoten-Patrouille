@@ -23,43 +23,77 @@ const CAR_COLORS = [0xc0392b, 0xf4f4f4, 0x2c3e50, 0x7f8c8d, 0x2e86de, 0x1e1e1e, 
 const geoCache = new Map();
 
 /** Geometrie eines Autos (für parkende Autos als Instanzen) */
-export function carGeometry(seed, kind = 'car') { car(seed, kind); return geoCache.get(`${kind}_${CAR_COLORS[seed % CAR_COLORS.length]}`); }
+export function carGeometry(seed, kind = 'car') { const r = car(seed, kind); return { body: r.children[0].geometry, lights: r.children[1].geometry, L: r.userData.length }; }
 export const BODY_MAT = BODY;
 
-/** Auto (schaut nach +z). kind: 'car' | 'van' | 'bus' */
+// Seitenprofile (Länge entlang u, Höhe h in m) nach typischen Proportionen echter Fahrzeugklassen:
+// Kleinwagen (Fließheck), Limousine, Kombi, SUV, Kastenwagen. glass = Fensterfläche, wheels = Radmitten (u).
+const MODELS = {
+  hatch: { L: 4.05, W: 1.76, r: 0.31, wheels: [0.72, 3.27], body: [[0, 0.32], [0, 0.98], [0.12, 1.06], [0.38, 1.44], [0.62, 1.48], [2.2, 1.47], [2.95, 0.99], [3.9, 0.86], [4.05, 0.62], [4.05, 0.32]], glass: [[0.45, 1.02], [0.66, 1.41], [2.17, 1.41], [2.83, 1.0]] },
+  sedan: { L: 4.65, W: 1.8, r: 0.32, wheels: [0.95, 3.75], body: [[0, 0.34], [0, 0.95], [0.3, 1.04], [1.0, 1.42], [2.6, 1.44], [3.32, 0.99], [4.5, 0.86], [4.65, 0.6], [4.65, 0.34]], glass: [[1.05, 1.03], [1.12, 1.38], [2.55, 1.39], [3.2, 1.0]] },
+  estate: { L: 4.7, W: 1.8, r: 0.32, wheels: [0.95, 3.75], body: [[0, 0.34], [0, 1.02], [0.08, 1.44], [0.3, 1.5], [2.7, 1.5], [3.4, 1.0], [4.58, 0.86], [4.7, 0.6], [4.7, 0.34]], glass: [[0.18, 1.06], [0.33, 1.45], [2.65, 1.45], [3.28, 1.03]] },
+  suv: { L: 4.5, W: 1.86, r: 0.36, wheels: [0.85, 3.6], body: [[0, 0.46], [0, 1.15], [0.12, 1.62], [0.32, 1.7], [2.7, 1.7], [3.35, 1.18], [4.4, 1.04], [4.5, 0.76], [4.5, 0.46]], glass: [[0.2, 1.2], [0.35, 1.63], [2.63, 1.63], [3.24, 1.2]] },
+  van: { L: 5.0, W: 2.0, r: 0.36, wheels: [0.9, 4.0], body: [[0, 0.42], [0, 2.02], [0.1, 2.08], [3.85, 2.08], [4.3, 1.3], [4.95, 1.06], [5.0, 0.72], [5.0, 0.42]], glass: [[3.5, 1.32], [3.55, 1.95], [3.85, 1.98], [4.22, 1.32]] },
+};
+const CAR_MODELS = ['hatch', 'hatch', 'sedan', 'estate', 'suv', 'hatch', 'estate', 'sedan', 'suv'];
+
+function profileGeo(pts, depth, wheels, r, bevel = 0.06) {
+  const sh = new THREE.Shape();
+  sh.moveTo(pts[0][0], pts[0][1]);
+  for (const p of pts.slice(1)) sh.lineTo(p[0], p[1]);
+  if (wheels) { // Unterkante mit Radausschnitten (vorne → hinten)
+    const yb = pts[pts.length - 1][1], ar = r + 0.08;
+    for (const w of [...wheels].sort((a, b) => b - a)) { sh.lineTo(w + ar, yb); sh.absarc(w, Math.max(yb, r), ar, 0, Math.PI, false); sh.lineTo(w - ar, yb); }
+  }
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1, curveSegments: 4 });
+  g.translate(0, 0, -(depth - bevel * 2) / 2);
+  g.rotateY(-Math.PI / 2); // u → +z
+  return g;
+}
+
+/** Auto (schaut nach +z). kind: 'car' | 'van' | 'taxi' | 'bus' (bus nur noch als Fallback) */
 export function car(seed, kind = 'car') {
-  const color = CAR_COLORS[seed % CAR_COLORS.length];
-  const key = `${kind}_${color}`;
+  const model = kind === 'van' ? 'van' : kind === 'bus' ? 'van' : CAR_MODELS[seed % CAR_MODELS.length];
+  const color = kind === 'taxi' ? [0x1e1e1e, 0xd9d9d9, 0xf2f2f2][seed % 3] : kind === 'van' ? [0xf4f4f4, 0xd9d9d9, 0x2c3e50, 0xc0392b][seed % 4] : CAR_COLORS[seed % CAR_COLORS.length];
+  const key = `${kind}_${model}_${color}`;
   if (!geoCache.has(key)) {
-    const glass = 0x26323d, tyre = 0x171717, rim = 0xbfc4c8;
-    const p = [];
-    let L = 4.2, W = 1.8, wheelR = 0.33;
-    if (kind === 'bus') { L = 11; W = 2.5; wheelR = 0.5; }
-    if (kind === 'van') { L = 5; W = 2; wheelR = 0.38; }
-    if (kind === 'car') {
-      p.push(part(box(W, 0.7, L), color, 0, 0.62, 0));
-      p.push(part(box(W * 0.92, 0.55, L * 0.5), color, 0, 1.2, -0.25));
-      p.push(part(box(W * 0.94, 0.45, L * 0.46), glass, 0, 1.2, -0.25));
-      p.push(part(box(W * 0.86, 0.05, L * 0.48), color, 0, 1.49, -0.25));
-    } else if (kind === 'van') {
-      p.push(part(box(W, 1.75, L * 0.8), color, 0, 1.25, -0.45));
-      p.push(part(box(W, 0.9, L * 0.25), color, 0, 0.8, L * 0.37));
-      p.push(part(box(W * 0.94, 0.55, 0.1), glass, 0, 1.5, L * 0.3 - 0.05, -0.5));
-      p.push(part(box(W + 0.02, 0.45, L * 0.35), glass, 0, 1.55, L * 0.05));
-    } else {
-      p.push(part(box(W, 2.6, L), 0xc8102e, 0, 1.75, 0));
-      p.push(part(box(W + 0.02, 0.9, L * 0.9), glass, 0, 2.15, 0));
-      p.push(part(box(W + 0.01, 0.25, L), 0xffffff, 0, 1.45, 0));
-    }
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const zz = sz * (L / 2 - wheelR * 1.7), xx = sx * (W / 2 - 0.1);
-      p.push(part(cyl(wheelR, 0.26), tyre, xx, wheelR, zz, 0, 0, Math.PI / 2));
-      p.push(part(cyl(wheelR * 0.55, 0.28, 8), rim, xx, wheelR, zz, 0, 0, Math.PI / 2));
-    }
-    const lights = [];
+    const M = MODELS[model], L = M.L, W = M.W, r = M.r;
+    const glass = 0x1d2731, tyre = 0x161616, rim = 0xc3c8cc, dark = 0x222222, chrome = 0xd8dde0, plate = 0xf2f2f2;
+    const p = [], lights = [];
+    const body = profileGeo(M.body, W, M.wheels, r); body.translate(0, 0, -L / 2);
+    p.push(part(body, color));
+    const gl = profileGeo(M.glass, W + 0.03, null, 0, 0.0); gl.translate(0, 0, -L / 2);
+    p.push(part(gl, glass));
+    // Front- und Heckscheibe als dünne Platten entlang der Schrägen
+    const slope = (a, b, off) => { const du = b[0] - a[0], dh = b[1] - a[1], len = Math.hypot(du, dh); const g = box(W * 0.88, len, 0.03); g.rotateX(Math.atan2(du, dh)); g.translate(0, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2 - L / 2 + off); return g; };
+    const G = M.glass;
+    p.push(part(slope(G[2], G[3], 0.05), glass));
+    if (model !== 'van') p.push(part(slope(G[0], G[1], -0.05), glass));
+    // Kühlergrill, Stoßfänger, Kennzeichen, Spiegel, Türfugen, Griffe
+    const front = L / 2, yb = M.body[0][1];
+    p.push(part(box(W * 0.5, 0.16, 0.04), dark, 0, yb + 0.38, front + 0.03));
+    p.push(part(box(W * 0.98, 0.16, 0.12), dark, 0, yb + 0.06, front - 0.02));
+    p.push(part(box(W * 0.98, 0.16, 0.12), dark, 0, yb + 0.06, -front + 0.02));
+    p.push(part(box(0.52, 0.12, 0.02), plate, 0, yb + 0.2, front + 0.05));
+    p.push(part(box(0.52, 0.12, 0.02), plate, 0, yb + 0.32, -front - 0.03));
+    const mirU = G[3][0] - 0.1 - L / 2;
     for (const sx of [-1, 1]) {
-      lights.push(part(box(0.35, 0.16, 0.06), 0xfff6d8, sx * (W / 2 - 0.3), kind === 'bus' ? 0.9 : 0.75, L / 2 + 0.01));
-      lights.push(part(box(0.3, 0.14, 0.06), 0xff2a1a, sx * (W / 2 - 0.25), kind === 'bus' ? 0.9 : 0.8, -L / 2 - 0.01));
+      p.push(part(box(0.2, 0.12, 0.1), color, sx * (W / 2 + 0.08), G[3][1] + 0.05, mirU));
+      p.push(part(box(0.012, (G[1][1] - yb) * 0.6, 0.02), dark, sx * (W / 2 + 0.005), (G[0][1] + yb) / 2 + 0.1, (G[0][0] + G[3][0]) / 2 - L / 2));
+      p.push(part(box(0.03, 0.03, 0.16), chrome, sx * (W / 2 + 0.01), G[0][1] - 0.12, (G[0][0] + G[3][0]) / 2 - L / 2 + 0.35));
+      p.push(part(box(0.03, 0.03, 0.16), chrome, sx * (W / 2 + 0.01), G[0][1] - 0.12, G[3][0] - L / 2 - 0.45));
+    }
+    if (model === 'suv' || model === 'estate') for (const sx of [-1, 1]) p.push(part(box(0.05, 0.05, L * 0.5), 0x333333, sx * W * 0.4, M.body[4][1] + 0.04, -0.2));
+    for (const w of M.wheels) for (const sx of [-1, 1]) {
+      const xx = sx * (W / 2 - 0.12), zz = w - L / 2;
+      p.push(part(cyl(r, 0.24, 10), tyre, xx, r, zz, 0, 0, Math.PI / 2));
+      p.push(part(cyl(r * 0.62, 0.26, 8), rim, xx, r, zz, 0, 0, Math.PI / 2));
+    }
+    const hl = M.body.find((q) => q[0] >= L - 0.2 && q[1] > 0.7) || [L, 0.8];
+    for (const sx of [-1, 1]) {
+      lights.push(part(box(0.38, 0.12, 0.06), 0xfff6d8, sx * (W / 2 - 0.3), Math.min(hl[1], 1.1) - 0.08, front - 0.06));
+      lights.push(part(box(0.28, 0.16, 0.06), 0xff2a1a, sx * (W / 2 - 0.22), yb + (model === 'van' ? 0.7 : 0.55), -front - 0.01));
     }
     geoCache.set(key, { body: mergeGeometries(p), lights: mergeGeometries(lights), L });
   }

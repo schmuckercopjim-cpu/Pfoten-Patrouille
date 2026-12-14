@@ -11,6 +11,8 @@ import * as PR from './props.js';
 import { heroInstance, heroHeight } from '../heroes3d.js';
 import * as audio from '../audio.js';
 import { HEROES } from '../config.js';
+import { installTransit } from './transitsys.js';
+import * as T from './transit.js';
 
 const { height } = MAP;
 const HERO_H = { bello: 1.15, mieze: 1.0, piep: 0.78 };
@@ -352,10 +354,12 @@ export class CityMode {
 
     this.buildRoads();       // zuerst: Gelände-Farben, Bäume und Schilder brauchen Wege, Flächen und Gebäude
     this.buildAreas();
+    this.takeShopBuilding();
     this.buildBuildings();
     this.buildTerrain();
     this.buildWater();
     this.buildBarriers();
+    this.buildSupermarket();
     this.buildLandmarks();
     this.buildTrees();
     this.buildLamps();
@@ -1432,8 +1436,8 @@ export class CityMode {
       if (Math.abs(p.x - x) > 1 || Math.abs(p.z - z) > 1) continue;
       depth = Math.max(depth, 0.62 - Math.hypot(p.x - x, p.z - z));
     }
-    for (const v of this.vehicles || []) {
-      if (!v.mesh.visible || v === this.riding) continue;
+    for (const v of [...(this.vehicles || []), ...(this.buses || [])]) {
+      if (!v.mesh.visible || v === this.riding || v === this.aboard?.veh) continue;
       const p = v.mesh.position, dx = x - p.x, dz = z - p.z;
       if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue;
       const c = Math.cos(v.yaw), s = Math.sin(v.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c;
@@ -1545,8 +1549,6 @@ export class CityMode {
     if (geos.length) { const m = new THREE.Mesh(mergeGeometries(geos), bedMat); m.receiveShadow = true; this.scene.add(m); }
     if (rails.length) this.scene.add(new THREE.Mesh(mergeGeometries(rails), steel));
     this.trainPath = this.data.train?.length > 1 ? samplePath(this.data.train) : null;
-    this.train = V.train(4); this.scene.add(this.train);
-    this.trainState = { s: 0, dir: 1, wait: 8 };
     // Bahnsteigdach am Bahnhof
     const st = this.data.pois.find((p) => p.k === 'station');
     if (st && this.trainPath) {
@@ -1554,6 +1556,7 @@ export class CityMode {
       for (let s0 = 0; s0 < this.trainPath.total; s0 += 2) { const q = this.trainPath.at(s0), d = Math.hypot(q.x - st.x, q.z - st.z); if (d < bd) { bd = d; bs = s0; } }
       this.stationS = bs;
     }
+    this.buildTrainSet();
   }
 
   buildPaws() {
@@ -1591,8 +1594,9 @@ export class CityMode {
     this.vehicles = [];
     const n = this.quality === 'schnell' ? 14 : 24;
     for (let i = 0; i < n; i++) {
-      const kind = i === 0 ? 'bus' : i % 6 === 5 ? 'van' : 'car';
+      const kind = i % 6 === 5 ? 'van' : i % 8 === 3 ? 'taxi' : 'car';
       const mesh = V.car(i * 3 + 1, kind);
+      if (kind === 'taxi') { const sg = T.taxiSign(); sg.position.set(0, 1.62, -0.2); mesh.add(sg); }
       this.scene.add(mesh);
       this.vehicles.push(this.newAgent({ mesh, kind, speed: kind === 'bus' ? 7 : range(7.5, 10), len: mesh.userData.length, G: this.drive }, i));
     }
@@ -1603,6 +1607,7 @@ export class CityMode {
       this.vehicles.push(this.newAgent({ mesh: b.root, seat: b.seat, kind: motor ? 'moto' : 'bike', speed: motor ? 10 : range(4, 5.5), len: 1.8, G: this.drive }, 100 + i));
     }
     this.walkers = [];
+    this.buildTransit();
   }
 
   newAgent(a, seed) {
@@ -1640,6 +1645,10 @@ export class CityMode {
       p.root.position.set(x, height(x, z) + 0.15, z); p.root.rotation.y = rnd() * 6;
       this.scene.add(p.root);
       this.walkers.push({ p, kind: 'stand', x, z, v: 0 });
+    }
+    for (const [x, z] of this.shopPeople || []) { // Kundschaft und Personal im Supermarkt
+      const p = person(); p.root.position.set(x, this.shop.y0 + 0.02, z); p.root.rotation.y = this.shopYaw + (rnd() < 0.5 ? 0 : Math.PI);
+      this.scene.add(p.root); this.walkers.push({ p, kind: 'stand', x, z, v: 0 });
     }
     for (const v of this.vehicles) if (v.seat) {
       if (v.rider) v.seat.remove(v.rider.root);
@@ -1697,7 +1706,9 @@ export class CityMode {
       if (this.riding !== a) check(pl.x, pl.z, 16);
       for (const sg of this.signals || []) if (sg.state !== 'green') { const dx = sg.x - pos.x, dz = sg.z - pos.z, ahead = dx * pos.tx + dz * pos.tz; if (ahead > 2 && ahead < 25 && Math.abs(-dx * pos.tz + dz * pos.tx) < 6) target = Math.min(target, Math.max(0, (ahead - a.len / 2 - 2.5) * 0.9)); }
       for (const b of this.vehicles) if (b !== a && b.active && b.mesh.visible) check(b.mesh.position.x, b.mesh.position.z, 14);
+      for (const b of this.buses || []) check(b.mesh.position.x, b.mesh.position.z, 16);
       for (const w of this.walkers) if (w.kind === 'walk' && w.active && w.p.root.visible) check(w.p.root.position.x, w.p.root.position.z, 9);
+      if (target < 0.3 && a.v < 0.5) { a.stuck = (a.stuck || 0) + dt; if (a.stuck > 7) { target = 2.5; if (a.stuck > 10) a.stuck = 0; } } else a.stuck = 0; // Knoten lösen
       a.v = lerp(a.v, target, Math.min(1, dt * (target < a.v ? 4 : 1.2)));
       a.s += a.v * dt;
       if (a.s >= e.path.total) this.nextEdge(a);
@@ -1756,25 +1767,6 @@ export class CityMode {
     if (person.shadowOn === on) return;
     person.shadowOn = on;
     person.root.traverse((o) => { if (o.isMesh) o.castShadow = on; });
-  }
-
-  updateTrain(dt) {
-    const t = this.trainState, P0 = this.trainPath;
-    if (!P0) { this.train.visible = false; return; }
-    if (t.wait > 0) { t.wait -= dt; this.train.visible = false; return; }
-    this.train.visible = true;
-    let v = 22;
-    const toSt = this.stationS != null ? (this.stationS - t.s) * t.dir : -1;
-    if (!t.stopped && toSt > 0 && toSt < 150) v = Math.max(1.5, toSt * 0.2);
-    if (!t.stopped && toSt <= 2 && toSt > -5) t.stopped = 14;
-    if (t.stopped > 0) { t.stopped -= dt; v = 0; if (t.stopped <= 0) t.stopped = -1; }
-    t.v = lerp(t.v ?? 22, v, Math.min(1, dt * 1.5));
-    t.s += t.v * t.dir * dt;
-    // Zuglänge ~106 m: Lok vorne, Fahrzeug folgt dem Gleis grob (Ausrichtung am Lokpunkt)
-    const q = P0.at(t.s);
-    this.train.position.set(q.x, height(q.x, q.z) + 0.45, q.z);
-    this.train.rotation.y = Math.atan2(-q.tz * t.dir, q.tx * t.dir);
-    if (t.s > P0.total + 120 || t.s < -120) { t.dir = -t.dir; t.wait = 45 + Math.random() * 40; t.stopped = 0; t.s = t.dir > 0 ? -110 : P0.total + 110; }
   }
 
   buildSnow() {
@@ -1853,6 +1845,8 @@ export class CityMode {
     this.glowMat.opacity = lampsOn * 0.55;
     for (const m of this.bld.lightMats) m.emissiveIntensity = lampsOn * 1.1;
     V.LIGHTS.emissiveIntensity = 0.2 + lampsOn * 2.2;
+    T.GLOW.emissiveIntensity = 0.3 + lampsOn * 2;
+    if (this.shopWinMat) this.shopWinMat.emissiveIntensity = lampsOn * 0.9;
     this.applyPopulation();
   }
 
@@ -1874,7 +1868,7 @@ export class CityMode {
     this.onDown = (e) => {
       if (this.paused) return;
       const p = pt(e);
-      for (const [k, b] of Object.entries(this.btn)) if (Math.hypot(p.x - b.x, p.y - b.y) < b.r) { this.press(k); e.preventDefault(); return; }
+      for (const [k, b] of Object.entries(this.btn)) if (b.w ? (Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.y - b.y) < b.h / 2) : Math.hypot(p.x - b.x, p.y - b.y) < b.r) { this.press(k); e.preventDefault(); return; }
       if (p.x < p.w * 0.45 && p.y > p.h * 0.3 && !this.input.stick) this.input.stick = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y };
       else if (!this.input.look) this.input.look = { id: e.pointerId, x: p.x, y: p.y };
       cv.setPointerCapture?.(e.pointerId);
@@ -1898,6 +1892,8 @@ export class CityMode {
       if (down && (e.code === 'Space')) this.press('jump');
       if (down && e.code === 'KeyE') this.press('voice');
       if (down && e.code === 'KeyF') this.press('ride');
+      if (down && e.code === 'KeyB') this.press('transit');
+      if (down && e.code === 'KeyT') this.press('taxi');
       if (down && e.code === 'Escape') this.press('pause');
       if (down) this.input.keys.add(e.code); else this.input.keys.delete(e.code);
     };
@@ -1907,7 +1903,11 @@ export class CityMode {
 
   press(k) {
     const pl = this.player;
-    if (k === 'ride') { this.toggleRide(); return; }
+    if (k === 'ride') { if (!this.aboard) this.toggleRide(); return; }
+    if (k === 'transit') { this.pressTransit(); return; }
+    if (k === 'taxi') { if (this.nearTaxi() || this.taxiMenu) { this.taxiMenu = !this.taxiMenu; audio.play('click'); } return; }
+    if (k.startsWith('taxi:')) { this.taxiTo(k.slice(5)); return; }
+    if (this.aboard && (k === 'jump' || k === 'voice')) return;
     if (k === 'jump' && this.riding && !RIDE[this.riding.type].jump) { audio.play('click'); return; }
     if (k === 'jump' && pl.ground) { pl.vy = this.heroId === 'mieze' ? 7.2 : this.heroId === 'piep' ? 6.2 : 6.6; pl.ground = false; audio.play('jump', 0.7, true); }
     if (k === 'voice') {
@@ -1935,7 +1935,10 @@ export class CityMode {
       this.updateAgents(dt);
       this.updateAnimals(dt);
       this.updateSignals(dt);
-      this.updateTrain(dt);
+      this.updateTrainSet(dt);
+      this.updateBuses(dt);
+      this.updateBoards(dt);
+      this.updateShop(dt);
       this.updateWorld(dt);
       this.autoT = (this.autoT || 0) + dt;
       if (this.autoT > 4) { this.autoT = 0; this.save(); }
@@ -1945,6 +1948,7 @@ export class CityMode {
   }
 
   updatePlayer(dt) {
+    if (this.aboard) { this.updateAboard(dt); return; }
     const pl = this.player, inp = this.input, k = inp.keys;
     let jx = 0, jy = 0;
     if (inp.stick) { const dx = inp.stick.x - inp.stick.x0, dy = inp.stick.y - inp.stick.y0, l = Math.hypot(dx, dy), m = Math.min(1, l / 60); if (l > 6) { jx = dx / l * m; jy = -dy / l * m; } }
@@ -2018,9 +2022,11 @@ export class CityMode {
       let d = (pl.face + Math.PI) - this.camYaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       this.camYaw += d * Math.min(1, dt * 1.2) * Math.min(1, pl.speed / 4);
     }
-    const dist = 6.5 + (pl.speed > 4 ? 0.8 : 0) + (this.riding ? 1.5 : 0), cp = Math.cos(this.camPitch), spch = Math.sin(this.camPitch);
+    const indoor = this.inShop(pl.x, pl.z);
+    const dist = indoor ? 3.6 : 6.5 + (pl.speed > 4 ? 0.8 : 0) + (this.riding ? 1.5 : 0), cp = Math.cos(this.camPitch), spch = Math.sin(this.camPitch);
     let cx = pl.x + Math.sin(this.camYaw) * dist * cp, cz = pl.z + Math.cos(this.camYaw) * dist * cp, cy = pl.y + 1.2 + dist * spch;
     cy = Math.max(cy, height(cx, cz) + 1.2);
+    if (indoor) cy = Math.min(cy, this.shop.y0 + this.shop.FH - 0.4);
     // Kamera nicht in Häusern verschwinden lassen
     for (let k = 1; k <= 14; k++) {
       const f = k / 14, x = pl.x + (cx - pl.x) * f, z = pl.z + (cz - pl.z) * f, yy = pl.y + 1 + (cy - pl.y - 1) * f;
@@ -2217,6 +2223,21 @@ export class CityMode {
     const nr = this.riding || this.nearRideable();
     if (nr) btn('ride', W - 175, H - 150, 34, 'rgba(45,125,210,0.92)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(this.riding ? '⬇️' : RIDE[nr.type].icon, x, yy + 2); });
     else delete this.btn.ride;
+    const bo = this.aboard ? (this.canAlight() ? 'out' : 'ride') : (this.boardable() ? 'in' : null);
+    if (bo) btn('transit', W - 80, H - 210, 40, bo === 'ride' ? 'rgba(120,120,120,0.85)' : 'rgba(27,127,58,0.92)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText(bo === 'in' ? (this.boardable().type === 'train' ? '🚆' : '🚌') : '🚏', x, yy + 2); g.font = F(12, 800); g.fillStyle = '#fff'; g.fillText(bo === 'in' ? 'Einsteigen' : bo === 'out' ? 'Aussteigen' : 'Fahrt…', x, yy + 54); });
+    else delete this.btn.transit;
+    if (!this.aboard && this.nearTaxi()) btn('taxi', W - 270, H - 100, 34, 'rgba(255,212,0,0.95)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText('🚕', x, yy + 2); });
+    else delete this.btn.taxi;
+    for (const k2 of Object.keys(this.btn)) if (k2.startsWith('taxi:')) delete this.btn[k2];
+    if (this.taxiMenu) {
+      if (!this.nearTaxi()) this.taxiMenu = false;
+      const list = MAP.PLACES, bw = Math.min(360, W - 40), rh = 40, x0 = W / 2, y0 = Math.max(60, H / 2 - (list.length + 1) * rh / 2);
+      g.fillStyle = 'rgba(20,28,40,0.88)'; g.beginPath(); g.roundRect(x0 - bw / 2 - 10, y0 - 50, bw + 20, (list.length + 1) * rh + 60, 16); g.fill();
+      g.fillStyle = '#ffd400'; g.font = F(20); g.textAlign = 'center'; g.fillText('🚕 Wohin soll das Taxi fahren?', x0, y0 - 24);
+      list.forEach((p, i) => { const yy = y0 + i * rh + 14; g.fillStyle = 'rgba(255,255,255,0.92)'; g.beginPath(); g.roundRect(x0 - bw / 2, yy - 16, bw, 34, 12); g.fill(); g.fillStyle = '#16202c'; g.font = F(16, 700); g.fillText(p.name, x0, yy + 2); this.btn['taxi:' + p.id] = { x: x0, y: yy, w: bw, h: 34, r: 0 }; });
+      const yy = y0 + list.length * rh + 14; g.fillStyle = 'rgba(232,69,56,0.95)'; g.beginPath(); g.roundRect(x0 - 70, yy - 16, 140, 34, 12); g.fill(); g.fillStyle = '#fff'; g.fillText('Abbrechen', x0, yy + 2); this.btn.taxi = { x: x0, y: yy, w: 140, h: 34, r: 0 };
+    }
+    if (this.fade > 0) { this.fade -= dt; const a = Math.min(1, 1 - Math.abs(this.fade - 0.7) / 0.7 + 0.3); if (this.fadeAction && this.fade < 0.7) { const f = this.fadeAction; this.fadeAction = null; f(); } g.fillStyle = `rgba(0,0,0,${Math.max(0, Math.min(1, a))})`; g.fillRect(0, 0, W, H); }
     btn('voice', W - 175, H - 60, 34, 'rgba(255,152,0,0.9)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText('🐾', x, yy + 2); });
     if (!this.hintShown && this.t < 9) { g.font = F(14, 700); g.fillStyle = 'rgba(255,255,255,0.85)'; g.textAlign = 'left'; g.fillText('Links ziehen = laufen · rechts wischen = umschauen', 20, H - 200); }
   }
@@ -2253,3 +2274,5 @@ function wrap(g, text, maxW) {
   if (line) lines.push(line);
   return lines;
 }
+
+installTransit(CityMode, { samplePath, audio });

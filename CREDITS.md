@@ -30,9 +30,10 @@ dieses Spiel erstellt. Die Wahrzeichen sind vereinfacht nachgebaut, nicht maßst
 
 ## Stadtbevölkerung
 - Quaternius – Modular Characters (Männer/Frauen, CC0), über https://github.com/trebeljahr/quaternius-showcase → `assets/models/people/`
-- Häuser, Bäume, Fahrzeuge, Zug, Helden und Gelände der Stadt sind im Code aus einfachen Formen gebaut.
+- Häuser, Bäume, Fahrzeuge (Autos, Busse, Taxis, Doppelstockzug), Supermarkt-Einrichtung, Helden und Gelände der Stadt sind im Code aus einfachen Formen gebaut – ohne Firmen- oder Verkehrsverbund-Logos.
 
 ## Stadtplan
+- Buslinien, Haltestellen, Taxistand und Bahnlinie ebenfalls aus OpenStreetMap (route=bus/train-Relationen des VOR-Netzes).
 - Kartendaten © OpenStreetMap-Mitwirkende, verfügbar unter der Open Database License (ODbL) 1.0 – https://www.openstreetmap.org/copyright
   (`tools/klosterneuburg.osm`, umgewandelt in `assets/city/klosterneuburg.json`)
 

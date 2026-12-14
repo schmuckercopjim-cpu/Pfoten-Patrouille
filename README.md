@@ -170,3 +170,13 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - 33 Schutzwege (Zebrastreifen) an ihren echten Stellen; Ampeln mit echtem Phasenwechsel (grün/gelb/rot) – Autos halten bei Rot.
 - An echten Positionen: Straßenlaternen, Radabstellanlagen (mit fahrbaren Rädern), Bänke, Mistkübel, Bushaltestellen (gelbes „H“-Schild mit Haltestellenname), Hydranten, Poller, Trinkbrunnen, Litfaßsäulen, Postkästen, Telefonzellen, Picknicktische, Altstoffsammelstellen, Stopp- und Vorrangschilder.
 - Parklücken-Markierungen bei parkenden Autos (Kurzparkzone in der Innenstadt blau).
+## Neu in 2.9 – Öffis, Taxis, Supermarkt
+- Busse nach den echten VOR-Linien aus OpenStreetMap: Stadtbus Klosterneuburg 1, 2, 3 und Regionalbusse 400, 402, 403 – jeweils auf ihrem echten Linienweg mit ihren echten Haltestellen und Zielanzeige. Fahrzeuge sind eigene, neutrale Niederflurbusse (ohne Firmenlogos).
+- Fahrpläne im regelmäßigen Takt (im Spiel verkürzt: Stadtbus ~2,5 min, Regionalbus 3–5 min). Abfahrtstafeln an den Haltestellen zeigen die nächsten Busse live an.
+- Busbahnhof Kierling Bahnhof / Niedermarkt mit Bussteigen und Taxistandplatz (laut OSM); Taxis warten am Stand und fahren im Verkehr mit.
+- S40 als Doppelstock-Wendezug (weiß/rot, ohne Logos): hält am Bahnhof Klosterneuburg-Kierling und fährt abwechselnd Richtung Klosterneuburg-Weidling/Wien und Richtung Kritzendorf/Tulln. Bahnsteig mit Dach und Abfahrtstafel.
+- Mitfahren: an der Haltestelle 🚌/🚆 „Einsteigen“, bei jedem Halt „Aussteigen“ (Taste B). Weidling liegt außerhalb des Stadtplans – der Zug kehrt dort um und bringt dich zurück nach Kierling.
+- Taxi: am Taxistand 🚕 antippen (Taste T) und Ziel wählen.
+- Begehbarer Lebensmittelmarkt am Standort aus OSM (Niedermarkt-Nähe): Schaufensterfront, Regalgänge, Kühlregale, Feinkost-Theke, Kassen, Einkaufswagen, Kundschaft. Neutrales Schild ohne Markenlogo.
+- Realistischere Autos: Kleinwagen, Limousine, Kombi, SUV, Kastenwagen nach echten Seitenprofilen (mit Radausschnitten, Scheiben, Spiegeln, Kennzeichen).
+

@@ -6,7 +6,7 @@
 //
 // WICHTIG bei jeder Änderung am Spiel: VERSION erhöhen (gleich wie in js/config.js)
 // und neue Dateien unten in FILES eintragen.
-const VERSION = '2.8.0';
+const VERSION = '2.9.0';
 const CACHE = 'pfoten-patrouille-3d-' + VERSION;
 const SFX = ['jump', 'jump2', 'coin', 'star', 'key', 'door', 'stomp', 'hit', 'hurt', 'bark', 'meow', 'squeak', 'sniff', 'click',
   'checkpoint', 'splash', 'boing', 'boss_hit', 'boss_roar', 'shoot', 'step', 'decoy', 'whoosh', 'page', 'thunder', 'secret', 'fanfare', 'pop'];
@@ -37,6 +37,8 @@ const FILES = [
   'js/city/map.js',
   'js/city/people.js',
   'js/city/vehicles.js',
+  'js/city/transit.js',
+  'js/city/transitsys.js',
   'js/city/buildings.js',
   'js/city/props.js',
   'assets/models/animals/shiba.glb',
