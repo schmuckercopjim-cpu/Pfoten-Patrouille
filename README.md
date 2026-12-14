@@ -145,3 +145,8 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Im Winter sind Straßen, Gehsteige und Plätze geräumt (kein Schnee).
 - Mehr Passanten (60 unterwegs + Gruppen auf den Plätzen), Parkbänke entlang der Parkwege, dichter belegte Parkplätze (bis 340 parkende Autos).
 - Fahrräder an Radständern und Skateboards auf den Plätzen: hingehen, blauen Knopf (🚲/🛹) tippen → aufsteigen, nochmal tippen → absteigen. Tastatur: F.
+
+## 2.5.1 – Hundskehle nach Foto
+- Die Hundskehle beginnt am Rathausplatz als Rampe in einen Hohlweg mit Natursteinmauern und schwarzem Eisengeländer und führt unter einer steinernen Bogenbrücke (Johannesbrücke) durch; über die Brücke geht es von der Ortnergasse zur Albrechtsbergergasse. Grüne Laternen an der Brücke.
+- Rathausplatz, Stadtplatz, Stiftsplatz und Niedermarkt mit Kopfsteinpflaster.
+- Feines 1-m-Gelände rund um den Hohlweg.

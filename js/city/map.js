@@ -88,17 +88,38 @@ export function creekDist(x, z) {
   return best;
 }
 
-// Hohlweg „Hundskehle“: unterhalb der neuen Brücke (Albrechtsbergergasse → Ortnergasse) tief eingeschnitten
-export const HK_CUT = { pts: [[-196, 112], [-194, 127], [-187, 134], [-155, 160], [-148, 165], [-145, 168]], depth: 6, cx: -153, cz: 162, radius: 60, half: 5 };
-export const HK_BRIDGE = { a: [-134, 149], b: [-172, 183], w: 4.5, name: 'Hundskehlbrücke' };
-function cutDepth(x, z) {
-  const dd = Math.hypot(x - HK_CUT.cx, z - HK_CUT.cz);
-  if (dd > HK_CUT.radius + 12) return 0;
-  const d = distToPolyline(x, z, HK_CUT.pts);
-  if (d > HK_CUT.half + 6) return 0;
-  const across = 1 - smooth(HK_CUT.half, HK_CUT.half + 6, d);
-  const along = 0.5 + 0.5 * Math.cos(Math.min(1, dd / HK_CUT.radius) * Math.PI);
-  return HK_CUT.depth * across * along;
+// Hohlweg „Hundskehle“ (nach Foto vom Rathausplatz): Rampe beginnt am Platz, führt unter einer steinernen
+// Bogenbrücke durch, die Ortnergasse und Albrechtsbergergasse verbindet; Stützmauern mit Eisengeländer.
+export const HK_CUT = { pts: [[-125, 184], [-145, 168], [-155, 160], [-187, 134], [-194, 127], [-196, 112]], depth: 6.5, half: 4.2, arch: 26, ramp: 24, tail: 55 };
+const HK_LEN = (() => { const L = [0]; for (let i = 1; i < HK_CUT.pts.length; i++) L.push(L[i - 1] + Math.hypot(HK_CUT.pts[i][0] - HK_CUT.pts[i - 1][0], HK_CUT.pts[i][1] - HK_CUT.pts[i - 1][1])); return L; })();
+/** Abstand zur Hohlweg-Achse und Position entlang (s) */
+export function hkProject(x, z) {
+  let best = { d: Infinity, s: 0 };
+  for (let i = 0; i < HK_CUT.pts.length - 1; i++) {
+    const [ax, az] = HK_CUT.pts[i], [bx, bz] = HK_CUT.pts[i + 1];
+    const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l));
+    const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best.d) best = { d, s: HK_LEN[i] + Math.sqrt(l) * t };
+  }
+  return best;
+}
+export function hkPoint(s0) {
+  for (let i = 0; i < HK_CUT.pts.length - 1; i++) if (s0 <= HK_LEN[i + 1] || i === HK_CUT.pts.length - 2) {
+    const [ax, az] = HK_CUT.pts[i], [bx, bz] = HK_CUT.pts[i + 1], L = HK_LEN[i + 1] - HK_LEN[i], t = (s0 - HK_LEN[i]) / L;
+    return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, tx: (bx - ax) / L, tz: (bz - az) / L };
+  }
+}
+const ARCH = hkPoint(HK_CUT.arch);
+// Bogenbrücke quer über den Hohlweg (Deck 9 m breit, 20 m lang)
+export const HK_BRIDGE = { cx: ARCH.x, cz: ARCH.z, tx: ARCH.tx, tz: ARCH.tz, a: [ARCH.x + ARCH.tz * 10, ARCH.z - ARCH.tx * 10], b: [ARCH.x - ARCH.tz * 10, ARCH.z + ARCH.tx * 10], w: 9, name: 'Brücke über die Hundskehle' };
+export function cutDepth(x, z) {
+  if (x < -215 || x > -110 || z < 95 || z > 200) return 0;
+  const { d, s } = hkProject(x, z);
+  if (d > HK_CUT.half + 2.2) return 0;
+  const C = HK_CUT;
+  const along = s < C.arch ? smooth(0, C.ramp, s) : 1 - smooth(C.arch + 10, C.arch + C.tail, s);
+  return C.depth * along * (1 - smooth(C.half + 1.5, C.half + 2.2, d)); // breiter als die Sohle: die dicken Mauern verdecken den Rand
 }
 
 /** Geländehöhe ohne Bachgraben und ohne Hohlweg (für Straßen auf Brücken) */
@@ -118,5 +139,15 @@ export function height(x, z) {
   if (dc < 7) h -= (1 - dc / 7) * 2.3;
   return h;
 }
-/** Höhe für Straßen: über den Bach führen Brücken (kein Graben), der Hohlweg bleibt eingeschnitten */
-export function roadHeight(x, z) { return surface(x, z) - cutDepth(x, z); }
+/** Liegt der Punkt auf dem Deck der Bogenbrücke? */
+export function onDeck(x, z) {
+  const B = HK_BRIDGE, dx = x - B.cx, dz = z - B.cz;
+  return Math.abs(dx * B.tx + dz * B.tz) < B.w / 2 + 0.3 && Math.abs(-dx * B.tz + dz * B.tx) < HK_CUT.half + 2.5;
+}
+/** Höhe für Straßen: über den Bach führen Brücken (kein Graben). Die Hundskehle liegt im Hohlweg,
+ *  andere Straßen führen über das Brückendeck (dort Platzniveau), sonst folgen sie dem Gelände. */
+export function roadHeight(x, z, isHK = false) {
+  const c = cutDepth(x, z);
+  if (!c) return surface(x, z);
+  return surface(x, z) - (isHK || !onDeck(x, z) ? c : 0);
+}
