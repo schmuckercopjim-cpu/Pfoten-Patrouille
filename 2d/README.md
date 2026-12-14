@@ -3,7 +3,7 @@
 Ein werbefreies, kinderfreundliches Comic-Jump'n'Run für das iPad – als Web-App, die man wie eine echte App
 auf den Home-Bildschirm legen kann. Ohne Tracking, ohne In-App-Käufe, ohne Registrierung, offline spielbar.
 
-▶ **Spielen:** https://schmuckercopjim-cpu.github.io/pfoten-patrouille/2d/
+▶ **Spielen:** https://schmuckercopjim-cpu.github.io/Pfoten-Patrouille/2d/
 
 Bello (Hund), Mieze (Katze) und Piep (Maus) sind die Pfoten-Patrouille. Sie retten Pfotenhausen vor den
 außer Kontrolle geratenen Aufräumrobotern von Professor Zahnrad. Alle Figuren, Grafiken, Texte, Musik und

@@ -3,14 +3,14 @@
 Ein werbefreies, kinderfreundliches 3D-Jump'n'Run (2.5D) für das iPad, das in **Klosterneuburg bei Wien** spielt – als Web-App, die man wie eine echte App
 auf den Home-Bildschirm legen kann. Ohne Tracking, ohne In-App-Käufe, ohne Registrierung, offline spielbar.
 
-▶ **Spielen:** https://schmuckercopjim-cpu.github.io/pfoten-patrouille/
+▶ **Spielen:** https://schmuckercopjim-cpu.github.io/Pfoten-Patrouille/
 
 Bello (Hund), Mieze (Katze) und Piep (Ratte) sind die Pfoten-Patrouille. Sie retten Klosterneuburg vor den
 außer Kontrolle geratenen Aufräumrobotern von Professor Zahnrad – vom Stadtplatz über die Dächer am
 Rathausplatz, eine Fabrikhalle in der Au und den Kierlingbach bis hinauf auf den Leopoldsberg.
 Im Hintergrund: das Stift mit Kaiserkrone- und Erzherzogshut-Kuppel, die Stiftskirche, Donau, Weingärten
 und der Kahlenberg. Die Figuren und vieles mehr sind frei lizenzierte (CC0) 3D-Modelle – siehe **CREDITS.md**.
-Die 2D-Comic-Version liegt im Ordner `2d/` (https://schmuckercopjim-cpu.github.io/pfoten-patrouille/2d/).
+Die 2D-Comic-Version liegt im Ordner `2d/` (https://schmuckercopjim-cpu.github.io/Pfoten-Patrouille/2d/).
 
 ---
 
