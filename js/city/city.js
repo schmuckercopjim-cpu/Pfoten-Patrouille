@@ -405,7 +405,15 @@ export class CityMode {
     };
     // Stift Klosterneuburg (Kaisertrakt mit Kuppeln, Stiftskirche)
     const sy = -0.55, sc = 0.17;
-    place(L.stift(), 255, -15, sy, sc, 1);
+    // Das Stift steht auf einer Terrasse: Stützmauern/Fundament reichen bis ins Tal hinunter
+    const stiftG = L.stift();
+    const wallTex = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#c9c0ad'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(90,80,65,0.35)'; for (let y = 0; y < h; y += 16) { g.fillRect(0, y, w, 2); for (let x = (y / 16) % 2 ? 0 : 16; x < w; x += 32) g.fillRect(x, y, 2, 16); } speckle(g, w, h, 800, 0.2); }, [10, 2]);
+    const found = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95 });
+    const fd = 160; // Tiefe des Fundaments in Modell-Einheiten (≈ 27 m)
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(1000, fd, 230), found); f1.position.set(0, -fd / 2 + 1, 0); stiftG.add(f1);
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(200, fd, 420), found); f2.position.set(-700, -fd / 2 + 1, -10); stiftG.add(f2);
+    const f3 = new THREE.Mesh(new THREE.BoxGeometry(560, fd, 360), found); f3.position.set(-380, -fd / 2 + 1, -60); stiftG.add(f3);
+    place(stiftG, 255, -15, sy, sc, 1);
     const c = Math.cos(sy), sn = Math.sin(sy);
     const toW = (lx, lz) => [255 + (lx * c + lz * sn) * sc, -15 + (-lx * sn + lz * c) * sc];
     let [x, z] = toW(0, 0); this.addBox(x, z, 450 * sc + 13, 100 * sc, sy);
