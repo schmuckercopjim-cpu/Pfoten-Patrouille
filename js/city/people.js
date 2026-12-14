@@ -38,7 +38,8 @@ export function makePerson(seed, season, height = 1.72) {
   const mats = new Map();
   model.traverse((o) => {
     if (!o.isMesh) return;
-    o.frustumCulled = false;
+    o.frustumCulled = true;
+    if (o.geometry) { o.geometry = o.geometry.clone(); o.geometry.computeBoundingSphere(); o.geometry.boundingSphere.radius *= 1.6; }
     o.castShadow = true;
     const list = Array.isArray(o.material) ? o.material : [o.material];
     const out = list.map((m) => {

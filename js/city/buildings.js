@@ -3,6 +3,7 @@
 import * as THREE from '../three/three.module.js';
 
 const BAY = 3.4, FLOOR = 3.3;          // Fensterachse / Geschoßhöhe in Metern
+const SCALE = { baroque: [3.9, 4.8] };   // Stift: breitere Achsen, höhere Geschoße
 const TEX_BAYS = 4, TEX_FLOORS = 4;    // die Textur zeigt 4 × 4 Fenster
 const CELL = 400;
 
@@ -24,6 +25,27 @@ function facade(style, lit) {
     g.fillStyle = lit ? '#000' : '#ffffff'; g.fillRect(0, 0, w, h);
     if (!lit) speckle(g, w, h, 1800, style === 'plain' ? 0.12 : 0.07);
     if (style === 'plain') return;
+    if (style === 'baroque') { // Stift: Lisenen, hohe Fenster mit Verdachung, gequaderter Sockel, Gurtgesimse
+      for (let f = 0; f < TEX_FLOORS; f++) {
+        const y0 = h - (f + 1) * fh;
+        if (!lit) {
+          if (f === 0) { g.fillStyle = 'rgba(0,0,0,0.10)'; for (let y = y0 + 8; y < y0 + fh; y += 14) g.fillRect(0, y, w, 2); }
+          g.fillStyle = '#fffaf0'; g.fillRect(0, y0 + 1, w, 6); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, y0 + 7, w, 2);
+          for (let b = 0; b <= TEX_BAYS; b += 2) { g.fillStyle = '#fbf3df'; g.fillRect(b * bw - 6, y0, 12, fh); g.fillStyle = 'rgba(0,0,0,0.07)'; g.fillRect(b * bw + 5, y0, 2, fh); }
+        }
+        for (let b = 0; b < TEX_BAYS; b++) {
+          const x0 = b * bw, ww = bw * 0.38, wx = x0 + (bw - ww) / 2, wy = y0 + fh * 0.2, wh = fh * (f === 0 ? 0.55 : 0.62);
+          if (lit) { if (Math.random() < 0.35) { g.fillStyle = '#ffd99a'; g.fillRect(wx + 2, wy + 2, ww - 4, wh - 4); } continue; }
+          g.fillStyle = '#fffaf0'; g.fillRect(wx - 5, wy - 5, ww + 10, wh + 10);                 // Fasche
+          g.beginPath(); g.moveTo(wx - 9, wy - 6); g.lineTo(wx + ww / 2, wy - 18); g.lineTo(wx + ww + 9, wy - 6); g.closePath(); g.fill(); // Dreiecksgiebel
+          g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(wx - 8, wy + wh + 5, ww + 16, 3);
+          g.fillStyle = '#2e3a46'; g.fillRect(wx, wy, ww, wh);
+          g.fillStyle = 'rgba(170,200,230,0.22)'; g.fillRect(wx + 2, wy + 2, ww * 0.4, wh - 4);
+          g.fillStyle = '#fffaf0'; g.fillRect(wx + ww / 2 - 1.5, wy, 3, wh); g.fillRect(wx, wy + wh * 0.33, ww, 2); g.fillRect(wx, wy + wh * 0.66, ww, 2);
+        }
+      }
+      return;
+    }
     for (let f = 0; f < TEX_FLOORS; f++) {
       const y0 = h - (f + 1) * fh; // Geschoß 0 = unten im Bild (= unten an der Wand)
       if (!lit && style === 'old') { g.fillStyle = 'rgba(0,0,0,0.10)'; g.fillRect(0, y0 + fh - 5, w, 3); g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(0, y0 + fh - 8, w, 3); }
@@ -124,13 +146,14 @@ export function buildBuildings(list, height) {
   const mats = {
     old: new THREE.MeshStandardMaterial({ vertexColors: true, map: facade('old', false), emissiveMap: facade('old', true), emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.9 }),
     modern: new THREE.MeshStandardMaterial({ vertexColors: true, map: facade('modern', false), emissiveMap: facade('modern', true), emissive: 0xffe2b0, emissiveIntensity: 0, roughness: 0.85 }),
+    baroque: new THREE.MeshStandardMaterial({ vertexColors: true, map: facade('baroque', false), emissiveMap: facade('baroque', true), emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.9 }),
     church: new THREE.MeshStandardMaterial({ vertexColors: true, map: facade('church', false), emissiveMap: facade('church', true), emissive: 0xffd28a, emissiveIntensity: 0, roughness: 0.95 }),
     plain: new THREE.MeshStandardMaterial({ vertexColors: true, map: facade('plain', false), roughness: 0.95 }),
     roof: new THREE.MeshStandardMaterial({ vertexColors: true, map: tileTex(), roughness: 0.8 }),
     flat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
   };
   const chunks = new Map();
-  const chunk = (x, z) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; if (!chunks.has(k)) chunks.set(k, { old: new Buf(), modern: new Buf(), church: new Buf(), plain: new Buf(), roof: new Buf(), flat: new Buf(false), roofCols: [] }); return chunks.get(k); };
+  const chunk = (x, z) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; if (!chunks.has(k)) chunks.set(k, { old: new Buf(), modern: new Buf(), baroque: new Buf(), church: new Buf(), plain: new Buf(), roof: new Buf(), flat: new Buf(false), roofCols: [] }); return chunks.get(k); };
   const colliders = [];
 
   for (const b of list) {
@@ -147,17 +170,18 @@ export function buildBuildings(list, height) {
     const kind = b.k, tall = b.h > 25;
     const isChurch = kind === 'church' || kind === 'chapel' || (kind === 'part' && Math.hypot(cx + 10, cz - 15) < 40) || /kapelle|kirche/i.test(b.name || '');
     const plainKind = ['garage', 'garages', 'carport', 'shed', 'roof', 'service', 'barn'].includes(kind) || b.h < 4;
-    const style = isChurch ? 'church' : plainKind ? 'plain' : (b.old || kind === 'monastery' || kind === 'part' || kind === 'public') ? 'old' : 'modern';
+    const isStift = !isChurch && (kind === 'monastery' || (kind === 'part' && Math.hypot(cx - 45, cz - 20) < 110));
+    const style = isChurch ? 'church' : isStift ? 'baroque' : plainKind ? 'plain' : (b.old || kind === 'monastery' || kind === 'part' || kind === 'public') ? 'old' : 'modern';
     // Farben
     let wall;
     if (b.c) wall = parseColor(b.c, 0xf1ecd8);
     else if (isChurch) wall = new THREE.Color(0xe9e4d8);
-    else if (kind === 'monastery' || (kind === 'part' && Math.hypot(cx - 45, cz - 20) < 110)) wall = new THREE.Color(0xf4e7c3);
+    else if (isStift) wall = new THREE.Color(0xf0dca6);
     else if (plainKind) wall = new THREE.Color(0xc9c6bf);
     else wall = new THREE.Color(style === 'old' ? PASTEL[(r * PASTEL.length) | 0] : MODERN[(r * MODERN.length) | 0]);
     let roofCol;
     if (b.rc) roofCol = parseColor(b.rc, 0x8a3324);
-    else if (kind === 'monastery' || (kind === 'part' && !isChurch)) roofCol = new THREE.Color(0x6a7377);
+    else if (isStift) roofCol = new THREE.Color(0x707a7e);
     else if (isChurch) roofCol = new THREE.Color(0x5d6468);
     else if (style === 'old') roofCol = new THREE.Color(TILE[(r * 7 * TILE.length | 0) % TILE.length]);
     else roofCol = new THREE.Color(r < 0.55 ? TILE[(r * 13 * TILE.length | 0) % TILE.length] : 0x5b6066);
@@ -183,8 +207,9 @@ export function buildBuildings(list, height) {
       for (let i = 0; i < ringPts.length; i++) {
         const [ax, az] = ringPts[i], [bx, bz] = ringPts[(i + 1) % ringPts.length];
         const len = Math.hypot(bx - ax, bz - az); if (len < 0.05) continue;
-        const u0 = u / (BAY * TEX_BAYS), u1 = (u + len) / (BAY * TEX_BAYS);
-        const v0 = (bottom - ground) / (FLOOR * TEX_FLOORS), v1 = (wallTop - ground) / (FLOOR * TEX_FLOORS);
+        const [bay, fl] = SCALE[style] || [BAY, FLOOR];
+        const u0 = u / (bay * TEX_BAYS), u1 = (u + len) / (bay * TEX_BAYS);
+        const v0 = (bottom - ground) / (fl * TEX_FLOORS), v1 = (wallTop - ground) / (fl * TEX_FLOORS);
         const A0 = [ax, bottom, az], B0 = [bx, bottom, bz], A1 = [ax, wallTop, az], B1 = [bx, wallTop, bz];
         walls.tri(A0, B0, B1, wall, [u0, v0], [u1, v0], [u1, v1]);
         walls.tri(A0, B1, A1, wall, [u0, v0], [u1, v1], [u0, v1]);
@@ -240,7 +265,41 @@ export function buildBuildings(list, height) {
         const [ax, az] = outer[i], [bx, bz] = outer[(i + 1) % n];
         C.roof.tri([bx, wallTop, bz], [ax, wallTop, az], apex, roofCol, [0, 0], [1, 0], [0.5, roofH / 2]);
       }
-    } else if (!b.open || true) {
+    } else if (!b.open && b.roof !== 'flat' && (style === 'old' || style === 'baroque' || style === 'church') && Math.abs(signedArea(outer)) > 60) {
+      // Steildach entlang aller Wände (auch für verwinkelte Altstadthäuser und Höfe): Dachflächen steigen von jeder Wand nach innen an
+      const depth = style === 'baroque' ? 7.5 : 6, rh2 = style === 'baroque' ? 6.5 : 5;
+      const yT = wallTop + rh2;
+      roofH = rh2;
+      for (const ringPts of [outer, ...holes]) {
+        const m = ringPts.length;
+        const off = [];
+        for (let i = 0; i < m; i++) {
+          const [ax, az] = ringPts[i], [bx, bz] = ringPts[(i + 1) % m];
+          const L2 = Math.hypot(bx - ax, bz - az) || 1, nx = (bz - az) / L2, nz = -(bx - ax) / L2; // nach innen (zur Baumasse)
+          off.push([ax + nx * depth, az + nz * depth, bx + nx * depth, bz + nz * depth]);
+        }
+        for (let i = 0; i < m; i++) {
+          const [ax, az] = ringPts[i], [bx, bz] = ringPts[(i + 1) % m], o = off[i];
+          const A = [ax, wallTop - 0.1, az], Bp = [bx, wallTop - 0.1, bz], A2 = [o[0], yT, o[1]], B2 = [o[2], yT, o[3]];
+          const up = (p, q, r2, ua, ub, uc) => { const e1 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], e2 = [r2[0] - p[0], r2[1] - p[1], r2[2] - p[2]]; if (e1[2] * e2[0] - e1[0] * e2[2] >= 0) C.roof.tri(p, q, r2, roofCol, ua, ub, uc); else C.roof.tri(p, r2, q, roofCol, ua, uc, ub); };
+          const L2 = Math.hypot(bx - ax, bz - az) / 2;
+          up(A, Bp, B2, [0, 0], [L2, 0], [L2, 4]); up(A, B2, A2, [0, 0], [L2, 4], [0, 4]);
+          const p = off[(i + m - 1) % m]; // Ecke schließen
+          up(A, [p[2], yT, p[3]], A2, [0, 0], [1, 4], [0, 4]);
+        }
+      }
+      // Rest der Dachfläche (tiefe Gebäude): flach auf Firsthöhe
+      const contour = outer.map(([x, z]) => new THREE.Vector2(x, z));
+      const hs = holes.map((h) => h.map(([x, z]) => new THREE.Vector2(x, z)));
+      let faces = [];
+      try { faces = THREE.ShapeUtils.triangulateShape(contour, hs); } catch { faces = []; }
+      const all = [...contour, ...hs.flat()];
+      for (const [i0, i1, i2] of faces) {
+        const a = [all[i0].x, yT - 0.15, all[i0].y], bb = [all[i1].x, yT - 0.15, all[i1].y], c = [all[i2].x, yT - 0.15, all[i2].y];
+        const ny = (bb[2] - a[2]) * (c[0] - a[0]) - (bb[0] - a[0]) * (c[2] - a[2]);
+        if (ny >= 0) C.flat.tri(a, bb, c, roofCol); else C.flat.tri(a, c, bb, roofCol);
+      }
+    } else {
       // Flachdach (mit Innenhöfen)
       const contour = outer.map(([x, z]) => new THREE.Vector2(x, z));
       const hs = holes.map((h) => h.map(([x, z]) => new THREE.Vector2(x, z)));
@@ -268,7 +327,7 @@ export function buildBuildings(list, height) {
   const group = new THREE.Group();
   const roofMeshes = [];
   for (const C of chunks.values()) {
-    for (const key of ['old', 'modern', 'church', 'plain', 'roof', 'flat']) {
+    for (const key of ['old', 'modern', 'baroque', 'church', 'plain', 'roof', 'flat']) {
       const g = C[key].geometry();
       if (!g) continue;
       const m = new THREE.Mesh(g, mats[key]);
@@ -290,7 +349,7 @@ export function buildBuildings(list, height) {
       rm.mesh.geometry.attributes.color.needsUpdate = true;
     }
   };
-  return { group, colliders, setSeason, lightMats: [mats.old, mats.modern, mats.church] };
+  return { group, colliders, setSeason, lightMats: [mats.old, mats.modern, mats.baroque, mats.church] };
 }
 
 /** Punkt-in-Polygon */

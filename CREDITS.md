@@ -38,3 +38,6 @@ dieses Spiel erstellt. Die Wahrzeichen sind vereinfacht nachgebaut, nicht maßst
 
 ## Gelände
 - Höhendaten: EU-DEM v1.1 – „Produced using Copernicus data and information funded by the European Union – EU-DEM layers“ (Copernicus Land Monitoring Service, 25 m), abgefragt über die öffentliche API von Open Topo Data (opentopodata.org). Eingebettet als 60-m-Raster in `js/city/map.js`.
+
+## Bepflanzung & Stadtmöbel
+- Quaternius (CC0): Nature Pack (Bäume, Birken, Kiefern, Büsche, Blumen, Pflanzen – mit Herbst- und Schnee-Varianten), Medieval Village Pack (Bank, Marktstände, Pavillon, Fass), Survival Pack (Mistkübel) – über https://github.com/trebeljahr/quaternius-showcase → `assets/models/city/`

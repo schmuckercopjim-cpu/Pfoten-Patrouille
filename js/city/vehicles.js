@@ -15,11 +15,16 @@ function part(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
 }
 const BODY = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 });
 export const LIGHTS = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 });
+export const LIGHTS_OFF = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 });
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const cyl = (r, l, s = 12) => new THREE.CylinderGeometry(r, r, l, s);
 
 const CAR_COLORS = [0xc0392b, 0xf4f4f4, 0x2c3e50, 0x7f8c8d, 0x2e86de, 0x1e1e1e, 0xd4ac0d, 0x16a085, 0x8e44ad, 0xb7b7b7];
 const geoCache = new Map();
+
+/** Geometrie eines Autos (für parkende Autos als Instanzen) */
+export function carGeometry(seed, kind = 'car') { car(seed, kind); return geoCache.get(`${kind}_${CAR_COLORS[seed % CAR_COLORS.length]}`); }
+export const BODY_MAT = BODY;
 
 /** Auto (schaut nach +z). kind: 'car' | 'van' | 'bus' */
 export function car(seed, kind = 'car') {

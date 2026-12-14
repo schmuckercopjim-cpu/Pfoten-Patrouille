@@ -130,3 +130,10 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Stiftskirche mit ihren Türmen laut OSM-Höhenangaben; Kuppel mit Kaiserkrone am Kaisertrakt.
 - Das Gelände (Stiftsterrasse, Abhang zur Unterstadt) ist nachmodelliert, da OSM keine Höhen enthält.
 - Daten neu erzeugen: `python3 tools/osm_to_city.py tools/klosterneuburg.osm assets/city/klosterneuburg.json`
+
+## Neu in 2.4
+- Bäume, Büsche und Blumen als echte 3D-Modelle (CC0) mit Jahreszeiten-Varianten; Alleebäume, mehr Grün in Parks; nahe Bäume detailliert, ferne einfach (Detailstufen).
+- Plätze mit Bänken, Mistkübeln, Büschen; im Advent Christkindlmarkt und beleuchteter Christbaum am Rathausplatz; Pavillon im Aupark.
+- Bis zu 260 parkende Autos am Straßenrand und auf Parkplätzen, mehr Verkehr (Autos, Bus, Räder, Motorräder) und mehr Fußgänger.
+- Man läuft nicht mehr durch Personen, Autos, Mauern, Zäune und Hecken.
+- Stift Klosterneuburg mit barocker Fassade (Lisenen, Fenster mit Giebel-Verdachung, gequaderter Sockel, hohe Geschoße) und Walmdächern; verwinkelte Altstadthäuser bekommen ebenfalls Steildächer.

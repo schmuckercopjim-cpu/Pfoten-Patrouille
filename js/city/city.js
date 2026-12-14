@@ -7,6 +7,7 @@ import * as B from './buildings.js';
 import * as L from '../game3d/landmarks.js';
 import * as V from './vehicles.js';
 import * as P from './people.js';
+import * as PR from './props.js';
 import { heroInstance, heroHeight } from '../heroes3d.js';
 import * as audio from '../audio.js';
 import { HEROES } from '../config.js';
@@ -273,6 +274,7 @@ export class CityMode {
     this.applyEnvironment(true);
     // Bevölkerung nachladen (Figuren-Modelle ~4 MB, werden zwischengespeichert)
     P.loadPeople().then(() => { if (!this.dead) this.spawnPeople(); });
+    this.loadProps();
     this.say(`Kommissarin Klecks: Professor Zahnrad hat ${MAP.PAWS.length} goldene Pfotenmarken in Klosterneuburg versteckt. Findet sie alle!`, 6);
     if (sv.x != null) this.say('Willkommen zurück! Du bist dort, wo du aufgehört hast.', 3);
     this.say('Stadtplan: © OpenStreetMap-Mitwirkende · Gelände: EU-DEM (Copernicus)', 4);
@@ -575,6 +577,8 @@ export class CityMode {
         g.translate((ax + bx) / 2, y, (az + bz) / 2);
         const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * L / 3, uv.getY(k) * h / 3);
         geos[kind].push(g);
+        const th2 = Math.atan2(bz - az, bx - ax);
+        this.addBox((ax + bx) / 2, (az + bz) / 2, L / 2, th / 2 + 0.12, -th2, Math.max(ya, yb) + h - 0.3);
       }
     }
     for (const [k, list] of Object.entries(geos)) if (list.length) {
@@ -650,21 +654,21 @@ export class CityMode {
       if (this.waterAreas.some((a) => B.inPoly(x, z, a.p))) return;
       const s = range(0.75, 1.25);
       trees.push({ x, z, y: height(x, z), s, conifer, near, hue: rnd() });
-      if (near) this.addCircle(x, z, 0.45 * s, height(x, z) + 9);
+      if (near) this.addCircle(x, z, 0.4 * s, height(x, z) + 9);
     };
     for (const [x, z] of this.data.trees) add(x, z, true, false);
     // Parks, Gärten, Wald (Au) aus OSM-Flächen
     for (const a of this.data.areas) {
       if (a.k !== 'park' && a.k !== 'forest') continue;
       const [x0, x1, z0, z1] = a.bb, area = (x1 - x0) * (z1 - z0);
-      const per = a.k === 'forest' ? 110 : 260;
+      const per = a.k === 'forest' ? 110 : 150;
       const n = Math.min(a.k === 'forest' ? (this.quality === 'schnell' ? 300 : 600) : 200, Math.round(area / per));
       for (let i = 0; i < n; i++) {
         const x = range(x0, x1), z = range(z0, z1);
         if (!B.inPoly(x, z, a.p)) continue;
         if ((a.holes || []).some((h) => B.inPoly(x, z, h))) continue;
         const inside = Math.abs(x) < 700 && z > -440 && z < 480;
-        add(x, z, inside && a.k !== 'forest', a.k === 'forest' ? rnd() < 0.1 : rnd() < 0.2);
+        add(x, z, inside, a.k === 'forest' ? rnd() < 0.1 : rnd() < 0.2);
       }
     }
     // Ufer des Kierlingbachs
@@ -679,6 +683,16 @@ export class CityMode {
       if (!ring || (z < -700 && z > -1300)) continue;
       if (rnd() < 0.55) add(x + range(-5, 5), z + range(-5, 5), false, z > 520 ? rnd() < 0.4 : rnd() < 0.1);
     }
+    // Alleebäume entlang ruhiger Straßen
+    for (const rd of this.roadList) {
+      if (!['residential', 'living_street', 'tertiary', 'unclassified'].includes(rd.t) || !rd.path || rd.path.total < 30) continue;
+      let side = rnd() < 0.5 ? -1 : 1;
+      for (let s0 = 10; s0 < rd.path.total - 10; s0 += range(11, 16)) {
+        const p = rd.path.at(s0), off = rd.w / 2 + 2.2;
+        if (rnd() < 0.55) add(p.x - p.tz * side * off, p.z + p.tx * side * off, true, false);
+        if (rnd() < 0.3) side = -side;
+      }
+    }
     this.trees = trees;
     const trunkG = new THREE.CylinderGeometry(0.22, 0.32, 3, 6); trunkG.translate(0, 1.5, 0);
     const decG = new THREE.IcosahedronGeometry(2.6, 1); decG.scale(1, 1.15, 1); decG.translate(0, 5.2, 0);
@@ -689,8 +703,7 @@ export class CityMode {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 });
     this.crownMat = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
     this.treeMeshes = [];
-    for (const near of [true, false]) {
-      const list = trees.filter((t) => t.near === near);
+    const makeProc = (list, near) => {
       const [tg, dg, cg] = near ? [trunkG, decG, conG] : [trunkLow, decLow, conLow];
       const dec = list.filter((t) => !t.conifer), con = list.filter((t) => t.conifer);
       const tr = new THREE.InstancedMesh(tg, trunkMat, Math.max(1, list.length));
@@ -701,8 +714,32 @@ export class CityMode {
       list.forEach((t, i) => { m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.identity(), new THREE.Vector3(t.s, t.s, t.s)); tr.setMatrixAt(i, m4); });
       dec.forEach((t, i) => { q.setFromAxisAngle(up, t.hue * 6); m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q, new THREE.Vector3(t.s, t.s, t.s)); dm.setMatrixAt(i, m4); });
       con.forEach((t, i) => { m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.identity(), new THREE.Vector3(t.s, t.s * 1.1, t.s)); cm.setMatrixAt(i, m4); });
-      for (const m of [tr, dm, cm]) { m.castShadow = near; m.receiveShadow = near; this.scene.add(m); }
-      this.treeMeshes.push({ dm, cm, dec, con });
+      const group = new THREE.Group();
+      for (const m of [tr, dm, cm]) { m.castShadow = near; m.receiveShadow = near; m.computeBoundingSphere(); group.add(m); }
+      this.scene.add(group);
+      const entry = { group, dm, cm, dec, con, trunk: tr };
+      this.treeMeshes.push(entry);
+      return entry;
+    };
+    // nahe Bäume in Zellen (je 160 m): nah = echtes Baum-Modell, weiter weg = einfache Form (spart Rechenleistung)
+    this.treeCells = new Map();
+    for (const t of trees.filter((t0) => t0.near)) {
+      const k = `${Math.floor(t.x / 160)},${Math.floor(t.z / 160)}`;
+      if (!this.treeCells.has(k)) this.treeCells.set(k, { cx: (Math.floor(t.x / 160) + 0.5) * 160, cz: (Math.floor(t.z / 160) + 0.5) * 160, list: [] });
+      this.treeCells.get(k).list.push(t);
+    }
+    for (const c of this.treeCells.values()) c.proc = makeProc(c.list, true);
+    makeProc(trees.filter((t) => !t.near), false);
+  }
+
+  /** Detailstufe der Bäume je Zelle umschalten */
+  treeLod() {
+    const cam = this.camera.position, R = this.quality === 'schnell' ? 90 : 130;
+    for (const c of this.treeCells.values()) {
+      const d = Math.hypot(Math.max(0, Math.abs(cam.x - c.cx) - 80), Math.max(0, Math.abs(cam.z - c.cz) - 80));
+      const detailed = d < R && c.model;
+      if (c.model) c.model.visible = !!detailed;
+      c.proc.group.visible = !detailed;
     }
   }
 
@@ -717,8 +754,151 @@ export class CityMode {
       if (dm.instanceColor) dm.instanceColor.needsUpdate = true;
       if (cm.instanceColor) cm.instanceColor.needsUpdate = true;
     }
-    this.crownMat.transparent = season === 'winter';
-    this.crownMat.opacity = season === 'winter' ? 0.75 : 1;
+
+  }
+
+  // ------------------------------------------------------------ Bepflanzung & Stadtmöbel (CC0-Modelle)
+  async loadProps() {
+    const season = this.season || 'sommer';
+    const set = await PR.loadSet(season);
+    if (this.dead || season !== this.season) return;
+    if (this.propGroup) { this.scene.remove(this.propGroup); }
+    this.propGroup = new THREE.Group();
+    this.scene.add(this.propGroup);
+    this.propsLoaded = true;
+    // nahe Bäume: echte Baum-Modelle (je Zelle, nur in der Nähe sichtbar)
+    const pl = (list, vMod) => list.map((t) => ({ x: t.x, y: t.y - 0.15, z: t.z, rot: t.hue * 6.28, s: t.s * 0.9, v: Math.floor(t.hue * 1000) % vMod }));
+    for (const c of this.treeCells.values()) {
+      const g = new THREE.Group();
+      const dec = c.list.filter((t) => !t.conifer), con = c.list.filter((t) => t.conifer);
+      g.add(PR.spread(set.trees, pl(dec.filter((t) => t.hue <= 0.8), set.trees.length)));
+      g.add(PR.spread(set.birch, pl(dec.filter((t) => t.hue > 0.8), set.birch.length)));
+      g.add(PR.spread(set.pine, pl(con, set.pine.length)));
+      c.model = g; this.propGroup.add(g);
+    }
+    this.treeLod();
+    // Büsche in Parks und an Plätzen, Blumen in Beeten
+    const bushes = [], flowers = [], plants = [];
+    for (const a of this.data.areas) {
+      if (!a.bb) continue;
+      const [x0, x1, z0, z1] = a.bb, area = (x1 - x0) * (z1 - z0);
+      if (Math.abs((x0 + x1) / 2) > 720 || (z0 + z1) / 2 < -450 || (z0 + z1) / 2 > 480) continue;
+      if (a.k === 'park') for (let i = 0, n = Math.min(160, area / 90); i < n; i++) {
+        const x = range(x0, x1), z = range(z0, z1);
+        if (B.inPoly(x, z, a.p) && this.free(x, z, 0.8)) bushes.push({ x, y: height(x, z) - 0.1, z, rot: rnd() * 6, s: range(0.8, 1.5), v: (rnd() * 4) | 0 });
+      }
+      if (a.k === 'flowerbed' || (a.k === 'park' && area < 900)) for (let i = 0, n = Math.min(300, area / (a.k === 'flowerbed' ? 0.8 : 6)); i < n; i++) {
+        const x = range(x0, x1), z = range(z0, z1);
+        if (!B.inPoly(x, z, a.p) || this.roadAt(x, z, 0)) continue;
+        (rnd() < 0.65 ? flowers : plants).push({ x, y: height(x, z) + 0.05, z, rot: rnd() * 6, s: range(0.8, 1.3), v: (rnd() * 2) | 0 });
+      }
+    }
+    // Plätze freundlicher: Bänke, Mistkübel, Blumentröge, Büsche; im Advent ein Christkindlmarkt am Rathausplatz
+    const furn = { bench: [], trash: [], market: [], gazebo: [], barrel: [] };
+    const placeAround = (pl0, kind, n, rMin, rMax, faceIn = true, rad = 0.9) => {
+      for (let i = 0, tries = 0; i < n && tries < n * 30; tries++) {
+        const a = rnd() * Math.PI * 2, r = range(rMin, rMax), x = pl0.x + Math.cos(a) * r, z = pl0.z + Math.sin(a) * r;
+        if (!this.free(x, z, rad) || this.bumpsInto(x, z)) continue;
+        if ([...Object.values(furn)].flat().some((f) => Math.hypot(f.x - x, f.z - z) < rad * 2.5)) continue;
+        const rot = faceIn ? Math.atan2(pl0.x - x, pl0.z - z) : rnd() * 6;
+        furn[kind].push({ x, y: height(x, z), z, rot, s: 1, v: i });
+        this.addCircle(x, z, rad * 0.7, height(x, z) + (kind === 'market' ? 3.5 : 1.2));
+        i++;
+      }
+    };
+    for (const pl0 of MAP.PLACES) {
+      if (['happyland', 'kierlingtal', 'stift'].includes(pl0.id)) continue;
+      placeAround(pl0, 'bench', pl0.id === 'aupark' ? 10 : 6, 4, pl0.r * 0.75, true, 1.0);
+      placeAround(pl0, 'trash', 2, 4, pl0.r * 0.7, false, 0.4);
+      for (let i = 0; i < 8; i++) {
+        const a = rnd() * Math.PI * 2, r = range(3, pl0.r * 0.8), x = pl0.x + Math.cos(a) * r, z = pl0.z + Math.sin(a) * r;
+        if (this.free(x, z, 1)) bushes.push({ x, y: height(x, z) - 0.1, z, rot: rnd() * 6, s: range(0.9, 1.3), v: i });
+      }
+    }
+    const advent = new Date().getMonth() === 11 || this.season === 'winter';
+    const rp = MAP.PLACES.find((p) => p.id === 'rathausplatz');
+    if (advent) placeAround(rp, 'market', 7, 6, 26, true, 2.2);
+    placeAround(MAP.PLACES.find((p) => p.id === 'stadtplatz'), 'market', 3, 5, 30, true, 2.2);
+    placeAround(MAP.PLACES.find((p) => p.id === 'aupark'), 'gazebo', 1, 0, 40, false, 2.8);
+    this.propGroup.add(PR.spread(set.bush, bushes));
+    if (this.season !== 'winter') { this.propGroup.add(PR.instances(set.flowers, flowers, { shadow: false })); this.propGroup.add(PR.spread(set.plants, plants, { shadow: false })); }
+    this.propGroup.add(PR.instances(set.bench, furn.bench));
+    this.propGroup.add(PR.instances(set.trash, furn.trash));
+    this.propGroup.add(PR.spread(set.market, furn.market));
+    this.propGroup.add(PR.instances(set.gazebo, furn.gazebo));
+    // Christbaum am Rathausplatz (im Advent) mit leuchtenden Kugeln
+    if (advent && set.pine[0]) {
+      let x = rp.x, z = rp.z;
+      for (let k = 0; k < 30 && !this.free(x, z, 2); k++) { x = rp.x + range(-15, 15); z = rp.z + range(-15, 15); }
+      const tree = PR.instances(set.pine[0], [{ x, y: height(x, z), z, rot: 0, s: 1.25 }]);
+      this.propGroup.add(tree);
+      const pts = [];
+      for (let i = 0; i < 140; i++) { const h = rnd() * 12 + 1, r = (13.5 - h) * 0.33 + 0.3, a = rnd() * 6.28; pts.push(x + Math.cos(a) * r, height(x, z) + h, z + Math.sin(a) * r); }
+      const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      this.xmasLights = new THREE.Points(gg, new THREE.PointsMaterial({ color: 0xffd36a, size: 0.35, transparent: true }));
+      this.propGroup.add(this.xmasLights);
+      this.addCircle(x, z, 1.5);
+    }
+    this.buildParkedCars();
+  }
+
+  // Parkende Autos: entlang ruhiger Straßen (halb am Gehsteig, wie in der Altstadt üblich) und auf Parkplätzen
+  buildParkedCars() {
+    if (this.parked) { this.scene.remove(this.parked.group); }
+    const spots = [];
+    const ok = (x, z, w = 1.3) => !this.blocked(x, z, w) && !spots.some((p) => Math.hypot(p.x - x, p.z - z) < 4.6);
+    for (const rd of this.roadList) {
+      if (!['residential', 'tertiary', 'unclassified', 'living_street'].includes(rd.t) || !rd.path || rd.path.total < 40 || rd.bridge) continue;
+      const side = (rd.id.charCodeAt(rd.id.length - 1) % 2) ? 1 : -1;
+      for (let s0 = 14; s0 < rd.path.total - 14; s0 += 5.6) {
+        if (rnd() < 0.35) continue;
+        const p = rd.path.at(s0), off = rd.w / 2 + 0.7;
+        const x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
+        if (ok(x, z)) spots.push({ x, z, yaw: Math.atan2(p.tx, p.tz) + (rnd() < 0.5 ? 0 : Math.PI) });
+      }
+    }
+    for (const a of this.data.areas) {
+      if (a.k !== 'parking' || !a.bb) continue;
+      const [x0, x1, z0, z1] = a.bb;
+      for (let x = x0 + 2; x < x1 - 2; x += 2.8) for (let z = z0 + 3; z < z1 - 3; z += 6) {
+        if (!B.inPoly(x, z, a.p) || rnd() < 0.3) continue;
+        if (ok(x, z, 1.2)) spots.push({ x, z, yaw: rnd() < 0.5 ? 0 : Math.PI });
+      }
+    }
+    const max = this.quality === 'schnell' ? 120 : 260;
+    spots.length = Math.min(spots.length, max);
+    const group = new THREE.Group();
+    const byKey = new Map();
+    spots.forEach((sp, i) => { const seed = (i * 7 + 3) % 10, kind = i % 9 === 4 ? 'van' : 'car'; const k = `${kind}_${seed}`; if (!byKey.has(k)) byKey.set(k, { seed, kind, list: [] }); byKey.get(k).list.push(sp); });
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
+    for (const { seed, kind, list } of byKey.values()) {
+      const g = V.carGeometry(seed, kind);
+      const body = new THREE.InstancedMesh(g.body, V.BODY_MAT, list.length), lights = new THREE.InstancedMesh(g.lights, V.LIGHTS_OFF, list.length);
+      list.forEach((sp, i) => { q.setFromAxisAngle(up, sp.yaw); m4.compose(pv.set(sp.x, height(sp.x, sp.z) + 0.15, sp.z), q, one); body.setMatrixAt(i, m4); lights.setMatrixAt(i, m4); });
+      body.castShadow = true; body.receiveShadow = true;
+      group.add(body, lights);
+    }
+    for (const sp of spots) this.addBox(sp.x, sp.z, 0.95, 2.2, -sp.yaw, height(sp.x, sp.z) + 1.6);
+    this.scene.add(group);
+    this.parked = { group, spots };
+  }
+
+  /** Personen und fahrende Fahrzeuge sind fest – man läuft nicht hindurch */
+  bumpsInto(x, z) {
+    for (const w of this.walkers || []) {
+      if (!w.p.root.visible) continue;
+      const p = w.p.root.position;
+      if (Math.abs(p.x - x) < 1 && Math.abs(p.z - z) < 1 && Math.hypot(p.x - x, p.z - z) < 0.62) return true;
+    }
+    for (const v of this.vehicles || []) {
+      if (!v.mesh.visible) continue;
+      const p = v.mesh.position, dx = x - p.x, dz = z - p.z;
+      if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue;
+      const c = Math.cos(v.yaw), s = Math.sin(v.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c;
+      const hw = v.kind === 'bus' ? 1.3 : v.kind === 'bike' || v.kind === 'moto' ? 0.35 : 0.95;
+      if (Math.abs(lx) < hw + 0.35 && Math.abs(lz) < (v.len || 4) / 2 + 0.35) return true;
+    }
+    return false;
   }
 
   buildLamps() {
@@ -863,14 +1043,14 @@ export class CityMode {
     this.drive = this.prepGraph(this.data.drive);
     this.walkG = this.prepGraph(this.data.walk);
     this.vehicles = [];
-    const n = this.quality === 'schnell' ? 9 : 14;
+    const n = this.quality === 'schnell' ? 14 : 24;
     for (let i = 0; i < n; i++) {
       const kind = i === 0 ? 'bus' : i % 6 === 5 ? 'van' : 'car';
       const mesh = V.car(i * 3 + 1, kind);
       this.scene.add(mesh);
       this.vehicles.push(this.newAgent({ mesh, kind, speed: kind === 'bus' ? 7 : range(7.5, 10), len: mesh.userData.length, G: this.drive }, i));
     }
-    for (let i = 0; i < (this.quality === 'schnell' ? 3 : 6); i++) {
+    for (let i = 0; i < (this.quality === 'schnell' ? 5 : 9); i++) {
       const motor = i % 3 === 2;
       const b = V.bike(i, motor);
       this.scene.add(b.root);
@@ -895,7 +1075,7 @@ export class CityMode {
     let seed = 1;
     const winterOk = (k) => season !== 'winter' || ![0, 4].includes(k % P.PEOPLE_FILES.length); // im Winter keine kurzen Hosen/Kleider
     const person = () => { while (!winterOk(seed)) seed++; return P.makePerson(seed++, season); };
-    const count = this.quality === 'schnell' ? 16 : 28;
+    const count = this.quality === 'schnell' ? 22 : 40;
     // Fußgänger bevorzugt in der Altstadt starten
     const town = this.walkG.edges.map((e, i) => i).filter((i) => { const [x, z] = this.walkG.edges[i].p[0]; return Math.hypot(x + 60, z) < 330; });
     for (let i = 0; i < count; i++) {
@@ -1086,6 +1266,7 @@ export class CityMode {
       this.roadMats.path.color.setHex(w ? 0xf2f4f6 : 0xb8a588);
       this.areaMats.paving.color.setHex(w ? 0xf2f5f7 : 0xffffff); this.areaMats.pitch.color.setHex(w ? 0xeef3f6 : 0x5f9a4a);
       if (P.peopleReady() && !force) this.spawnPeople();
+      if (!force && this.propsLoaded) this.loadProps();
     }
     this.snowing = season === 'winter';
     this.snow.visible = this.snowing;
@@ -1232,6 +1413,7 @@ export class CityMode {
     const tryMove = (nx, nz) => {
       if (nx < MAP.BOUNDS.minX || nx > MAP.BOUNDS.maxX || nz < MAP.BOUNDS.minZ || nz > MAP.BOUNDS.maxZ) { if (!this.deepMsg) { this.say('Hier endet unser Stadtplan – kehr um!', 2); this.deepMsg = 3; } return false; }
       if (this.blocked(nx, nz, r, pl.y + 0.5)) return false;
+      if (this.bumpsInto(nx, nz, pl.x, pl.z)) return false;
       if (this.waterAreas.some((a) => a.k === 'water' && B.inPoly(nx, nz, a.p))) return false;
       const step = height(nx, nz) - pl.y;
       if (step > 1.2 && pl.ground) return false;
@@ -1349,6 +1531,8 @@ export class CityMode {
         L.intensity = this.lampsOn * 28;
       });
     }
+    this.lodT = (this.lodT || 0) - dt;
+    if (this.lodT <= 0 && this.treeCells) { this.lodT = 0.5; this.treeLod(); }
     // Schnee um die Kamera
     if (this.snowing) {
       const p = this.snow.geometry.attributes.position, cam = this.camera.position, a = p.array;
