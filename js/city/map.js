@@ -88,14 +88,35 @@ export function creekDist(x, z) {
   return best;
 }
 
-/** Geländehöhe in Metern (0 = 166 m Seehöhe; Niedermarkt ≈ 2,5, Stiftsplatz ≈ 28) */
-export function height(x, z) {
+// Hohlweg „Hundskehle“: unterhalb der neuen Brücke (Albrechtsbergergasse → Ortnergasse) tief eingeschnitten
+export const HK_CUT = { pts: [[-196, 112], [-194, 127], [-187, 134], [-155, 160], [-148, 165], [-145, 168]], depth: 6, cx: -153, cz: 162, radius: 60, half: 5 };
+export const HK_BRIDGE = { a: [-134, 149], b: [-172, 183], w: 4.5, name: 'Hundskehlbrücke' };
+function cutDepth(x, z) {
+  const dd = Math.hypot(x - HK_CUT.cx, z - HK_CUT.cz);
+  if (dd > HK_CUT.radius + 12) return 0;
+  const d = distToPolyline(x, z, HK_CUT.pts);
+  if (d > HK_CUT.half + 6) return 0;
+  const across = 1 - smooth(HK_CUT.half, HK_CUT.half + 6, d);
+  const along = 0.5 + 0.5 * Math.cos(Math.min(1, dd / HK_CUT.radius) * Math.PI);
+  return HK_CUT.depth * across * along;
+}
+
+/** Geländehöhe ohne Bachgraben und ohne Hohlweg (für Straßen auf Brücken) */
+export function surface(x, z) {
   let h = demAt(x, z);
   // außerhalb des Messrasters: sanft weiter (Wienerwald im Süden/Westen steigt, Donau im Norden fällt)
   const ox = Math.max(0, Math.abs(x) - 690), oz = Math.max(0, z - 450), on = Math.max(0, -450 - z);
   h += ox * 0.03 + oz * 0.06 - Math.min(4, on * 0.02);
+  return h;
+}
+
+/** Geländehöhe in Metern (0 = 166 m Seehöhe; Niedermarkt ≈ 2,5, Stiftsplatz ≈ 28) */
+export function height(x, z) {
+  let h = surface(x, z) - cutDepth(x, z);
   // Kierlingbach-Graben
   const dc = creekDist(x, z);
   if (dc < 7) h -= (1 - dc / 7) * 2.3;
   return h;
 }
+/** Höhe für Straßen: über den Bach führen Brücken (kein Graben), der Hohlweg bleibt eingeschnitten */
+export function roadHeight(x, z) { return surface(x, z) - cutDepth(x, z); }

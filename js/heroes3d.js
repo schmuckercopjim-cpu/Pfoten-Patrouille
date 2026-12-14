@@ -190,6 +190,8 @@ function pose(p, state, t, k) {
     case 'hurt': tgt.lean = -0.4; tgt.armOutL = tgt.armOutR = 1.1; tgt.shL = tgt.shR = -0.8; tgt.headTilt = -0.3; tgt.kneeL = tgt.kneeR = 0.3; break;
     case 'cheer': tgt.shL = -2.9 + Math.sin(t * 3) * 0.3; tgt.shR = -2.9 - Math.sin(t * 3) * 0.3; tgt.elL = tgt.elR = -0.2; tgt.bob = Math.max(0, Math.sin(t * 2)) * 0.08; tgt.tail = Math.sin(t * 9) * 0.6; tgt.headTilt = 0.15; break;
     case 'sit': tgt.hipL = tgt.hipR = -1.4; tgt.kneeL = tgt.kneeR = 1.4; tgt.crouch = 0.2; break;
+    case 'ride': tgt.hipL = -1.3 + s * 0.45; tgt.hipR = -1.3 - s * 0.45; tgt.kneeL = 1.3 - s * 0.4; tgt.kneeR = 1.3 + s * 0.4; tgt.crouch = 0.18; tgt.lean = 0.35; tgt.shL = tgt.shR = -1.2; tgt.elL = tgt.elR = -0.3; tgt.tail = 0.4; break;
+    case 'skate': tgt.hipL = -0.35; tgt.hipR = 0.25; tgt.kneeL = 0.55; tgt.kneeR = 0.45; tgt.crouch = 0.05; tgt.lean = 0.12; tgt.armOutL = 0.9; tgt.armOutR = 0.7; tgt.tail = Math.sin(t * 2) * 0.3; break;
     default: // idle
       tgt.bob = Math.sin(t * 0.8) * 0.008; tgt.shL = Math.sin(t * 0.8) * 0.06; tgt.shR = -Math.sin(t * 0.8) * 0.06; tgt.headTilt = Math.sin(t * 0.4) * 0.08;
   }
@@ -206,7 +208,7 @@ function pose(p, state, t, k) {
   p.head.rotation.z = cur.headTilt; p.head.rotation.x = -cur.lean * 0.5;
 }
 
-const RATE = { run: 13, slide: 13, walk: 7, climb: 7, cheer: 3, idle: 1 };
+const RATE = { run: 13, slide: 13, walk: 7, climb: 7, cheer: 3, idle: 1, ride: 9, skate: 2 };
 
 /** Gleiche Schnittstelle wie assets3d.instance(): { root, pivot, model, mixer, has, play, update, dispose, setTime } */
 export function heroInstance(id, opts = {}) {

@@ -137,3 +137,11 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Bis zu 260 parkende Autos am Straßenrand und auf Parkplätzen, mehr Verkehr (Autos, Bus, Räder, Motorräder) und mehr Fußgänger.
 - Man läuft nicht mehr durch Personen, Autos, Mauern, Zäune und Hecken.
 - Stift Klosterneuburg mit barocker Fassade (Lisenen, Fenster mit Giebel-Verdachung, gequaderter Sockel, hohe Geschoße) und Walmdächern; verwinkelte Altstadthäuser bekommen ebenfalls Steildächer.
+
+## Neu in 2.5
+- Kein Hängenbleiben mehr an Autos: aus einem Auto/einer Person heraus darf man sich immer bewegen.
+- Brücken über den Kierlingbach überall dort, wo Straßen und Wege ihn queren (Tragwerk + Brüstung); Straßen tauchen nicht mehr in den Bachgraben.
+- Neue Hundskehlbrücke von der Albrechtsbergergasse (Stiftsseite) zur Ortnergasse; die Hundskehle verläuft darunter als Hohlweg mit Stützmauern.
+- Im Winter sind Straßen, Gehsteige und Plätze geräumt (kein Schnee).
+- Mehr Passanten (60 unterwegs + Gruppen auf den Plätzen), Parkbänke entlang der Parkwege, dichter belegte Parkplätze (bis 340 parkende Autos).
+- Fahrräder an Radständern und Skateboards auf den Plätzen: hingehen, blauen Knopf (🚲/🛹) tippen → aufsteigen, nochmal tippen → absteigen. Tastatur: F.
