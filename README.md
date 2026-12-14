@@ -150,3 +150,8 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Die Hundskehle beginnt am Rathausplatz als Rampe in einen Hohlweg mit Natursteinmauern und schwarzem Eisengeländer und führt unter einer steinernen Bogenbrücke (Johannesbrücke) durch; über die Brücke geht es von der Ortnergasse zur Albrechtsbergergasse. Grüne Laternen an der Brücke.
 - Rathausplatz, Stadtplatz, Stiftsplatz und Niedermarkt mit Kopfsteinpflaster.
 - Feines 1-m-Gelände rund um den Hohlweg.
+
+## 2.5.2 – Hundskehle (Fotos aus dem Hohlweg)
+- Bogenpflaster (Fächer aus Granitwürfeln), schmaler Gehsteig mit Randstein.
+- Mauern unten aus Bruchstein, auf der Seite der Ortnergasse darüber hoher grauer Putz mit Geländer; Brücke grau verputzt mit Ziegel-Widerlagern und Medaillon.
+- Stiege entlang der hohen Mauer hinauf (begehbar), grüne Wandlaternen, Steinfigur an der Albrechtsbergergasse; keine parkenden Autos im Hohlweg.

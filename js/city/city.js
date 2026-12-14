@@ -78,6 +78,19 @@ function drapePolygon(poly, holes, yOff, lift = 0, uvScale = 1 / 3) {
   g.computeVertexNormals();
   return g;
 }
+// Bogenpflaster (Segmentbögen aus kleinen Granitsteinen) wie in der Hundskehle
+const fanTex = () => canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#6f7275'; g.fillRect(0, 0, w, h);
+  const R = 64;
+  for (let row = -1; row < 5; row++) for (let col = -1; col < 5; col++) {
+    const cx = col * R + (row % 2 ? R / 2 : 0), cy = row * R * 0.5;
+    for (let r = 8; r < R * 0.72; r += 7) for (let a = -1.0; a <= 1.0; a += 7 / r) {
+      const x = cx + Math.sin(a) * r, y = cy + Math.cos(a) * r, v = 95 + Math.random() * 45;
+      g.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+      g.save(); g.translate(((x % w) + w) % w, ((y % h) + h) % h); g.rotate(-a); g.fillRect(-3, -3, 5.4, 5.4); g.restore();
+    }
+  }
+}, [1, 1]);
 const pavingTex = (base) => canvasTex(128, 128, (g, w, h) => {
   g.fillStyle = base; g.fillRect(0, 0, w, h);
   for (let y = 0; y < h; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < w; x += 16) {
@@ -598,8 +611,14 @@ export class CityMode {
       flush();
     }
     // Kopfsteinpflaster im Hohlweg (Sohle zwischen den Stützmauern)
-    { const C0 = MAP.HK_CUT; const path = samplePath(C0.pts.slice(0, 4)); const g = stripGeometry(path, C0.half * 2 + 0.4, 0, (C0.half * 2) / 2, 3, (x, z) => MAP.roadHeight(x, z, true) + 0.12);
-      const m = new THREE.Mesh(g, this.roadMats.walk); m.receiveShadow = true; this.scene.add(m); }
+    { const C0 = MAP.HK_CUT; const path = samplePath(C0.pts.slice(0, 5));
+      const fan = new THREE.MeshStandardMaterial({ map: fanTex(), roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+      const g = stripGeometry(path, C0.half * 2 + 0.4, 0, (C0.half * 2 + 0.4) / 3.5, 3.5, (x, z) => MAP.roadHeight(x, z, true) + 0.2);
+      const m = new THREE.Mesh(g, fan); m.receiveShadow = true; this.scene.add(m);
+      // schmaler Gehsteig mit Randstein auf der Seite der Albrechtsbergergasse
+      const side = path.pts.map((q, i) => { const p = path.at(path.len[i]); return [q[0] - p.tz * (C0.half - 0.7), q[1] + p.tx * (C0.half - 0.7)]; });
+      const sw = stripGeometry(samplePath(side), 1.4, 0, 1, 3, (x, z) => MAP.roadHeight(x, z, true) + 0.35);
+      const sm = new THREE.Mesh(sw, this.roadMats.walk); sm.receiveShadow = true; this.scene.add(sm); }
     // Steinerne Bogenbrücke über den Hohlweg Hundskehle (Ortnergasse ↔ Albrechtsbergergasse), nach Foto
     const HB = MAP.HK_BRIDGE, C = MAP.HK_CUT;
     const top = MAP.surface(HB.cx, HB.cz), bottom = top - C.depth;
@@ -616,7 +635,18 @@ export class CityMode {
     archGeo.rotateY(Math.atan2(HB.tx, HB.tz));
     archGeo.translate(HB.cx, bottom - 0.2, HB.cz);
     const uv = archGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3, uv.getY(i) / 3);
-    stone.push(archGeo.index ? archGeo.toNonIndexed() : archGeo);
+    const plaster = [], brick = [], rubble = [];
+    plaster.push(archGeo.index ? archGeo.toNonIndexed() : archGeo);
+    // Ziegel-Widerlager an der Seite der Albrechtsbergergasse, Wappen-Medaillon am Scheitel
+    for (const fside of [-1, 1]) {
+      const fx = HB.cx + HB.tx * fside * (HB.w / 2 + 0.6), fz = HB.cz + HB.tz * fside * (HB.w / 2 + 0.6);
+      box(fx + HB.tz * (C.half + 0.2), bottom + C.depth / 2, fz - HB.tx * (C.half + 0.2), 2.2, C.depth, 1.4, Math.atan2(HB.tx, HB.tz), brick);
+      const med = new THREE.CylinderGeometry(0.45, 0.45, 0.12, 16).toNonIndexed(); med.rotateX(Math.PI / 2); med.rotateY(Math.atan2(HB.tx, HB.tz));
+      med.translate(HB.cx + HB.tx * fside * (HB.w / 2 + 0.05), top - 0.5, HB.cz + HB.tz * fside * (HB.w / 2 + 0.05)); plaster.push(med);
+    }
+    // Steinfigur auf Sockel an der Albrechtsbergergasse
+    { const sx = HB.cx + HB.tz * (C.half + 4) + HB.tx * 3, sz = HB.cz - HB.tx * (C.half + 4) + HB.tz * 3, sy = MAP.surface(sx, sz);
+      const fig = L.column(80, false); fig.scale.setScalar(0.03); fig.position.set(sx, sy, sz); this.scene.add(mergeStatic(fig)); this.addCircle(sx, sz, 0.8, sy + 4); }
     // Geländer (schwarzes Eisen) entlang der Brückenränder und auf den Stützmauern
     const fence = (x0, z0, x1, z1, y0, y1) => {
       const L = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 1.2));
@@ -632,6 +662,7 @@ export class CityMode {
       this.addBox((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, 0.3, -Math.atan2(z1 - z0, x1 - x0), top + 1.2);
     }
     // Stützmauern beidseits des Hohlwegs mit Geländer obenauf
+    this.wallLamps = [];
     for (let s0 = 0; s0 < C.arch + C.tail; s0 += 2) {
       if (Math.abs(s0 - C.arch) < HB.w / 2 + 0.5) continue;
       const p = MAP.hkPoint(s0 + 1);
@@ -640,11 +671,37 @@ export class CityMode {
         const wallTop = MAP.surface(x + p.tz * side * 1.2, z - p.tx * side * 1.2) + 0.15, bot = MAP.roadHeight(p.x, p.z, true) - 0.3;
         if (wallTop - bot < 0.6) continue;
         const yaw = Math.atan2(p.tx, p.tz);
-        box(x, (wallTop + bot) / 2, z, 2.4, wallTop - bot, 2.05, yaw, stone);
+        const lowH = Math.min(wallTop - bot, side > 0 ? 9 : 3.2);   // unten Bruchstein, darüber grauer Putz (Seite Ortnergasse)
+        box(x, bot + lowH / 2, z, 2.4, lowH, 2.05, yaw, rubble);
+        if (wallTop - bot > lowH) box(x, (bot + lowH + wallTop) / 2, z, 2.3, wallTop - bot - lowH, 2.05, yaw, plaster);
+        if (side < 0 && Math.round(s0) % 16 === 0 && wallTop - bot > 4) this.wallLamps.push({ x: p.x - p.tz * side * (C.half + 0.1), z: p.z + p.tx * side * (C.half + 0.1), y: bot + 4.6, yaw });
         const fx = x - p.tz * side * -0.9, fz = z + p.tx * side * -0.9;
         fence(fx - p.tx * 1, fz - p.tz * 1, fx + p.tx * 1, fz + p.tz * 1, wallTop, wallTop);
         this.addBox(x, z, 1.3, 1.05, -Math.atan2(p.tz, p.tx), wallTop + 1.1);
       }
+    }
+    // Stiege entlang der hohen Mauer (Seite Ortnergasse) vom Hohlweg hinauf
+    { const s1 = C.arch + 9, s2 = C.arch + 24, pa = MAP.hkPoint(s2), pb = MAP.hkPoint(s1), off = -(C.half - 0.9);
+      const ax = pa.x - pa.tz * off, az = pa.z + pa.tx * off, bx = pb.x - pb.tz * off, bz = pb.z + pb.tx * off;
+      const ya = MAP.roadHeight(pa.x, pa.z, true) + 0.2, yb = MAP.surface(bx - pb.tz * -4, bz + pb.tx * -4) - 0.1;
+      const n = Math.max(6, Math.round((yb - ya) / 0.17)), yaw = Math.atan2(bx - ax, bz - az), L = Math.hypot(bx - ax, bz - az);
+      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, hgt = (yb - ya) * (i + 1) / n + 0.4; box(ax + (bx - ax) * t, ya - 0.4 + hgt / 2, az + (bz - az) * t, 1.6, hgt, L / n + 0.02, yaw, stone); }
+      // Brüstung zur Straße hin
+      const px = (ax + bx) / 2 - pa.tz * 0.9 * Math.sign(-off), pz = (az + bz) / 2 + pa.tx * 0.9 * Math.sign(-off);
+      const pg = new THREE.BoxGeometry(0.3, 1, L).toNonIndexed(); pg.rotateY(yaw); pg.rotateX(0); pg.translate(px, (ya + yb) / 2 + 0.5, pz);
+      // schräg stellen
+      const pos = pg.attributes.position; for (let i = 0; i < pos.count; i++) { const t = ((pos.getX(i) - ax) * (bx - ax) + (pos.getZ(i) - az) * (bz - az)) / (L * L); pos.setY(i, pos.getY(i) - (ya + yb) / 2 + ya + (yb - ya) * Math.max(0, Math.min(1, t))); }
+      pg.computeVertexNormals(); plaster.push(pg);
+      this.roadList.push({ id: 'hkstiege', t: 'steps', w: 1.6, p: [[ax, az], [bx, bz]], bridge: 1, ya, yb, name: 'Stiege' });
+      this.roadIndex();
+    }
+    // Wandlaternen (grün, mit Schwanenhals) an der hohen Mauer
+    const greenL = new THREE.MeshStandardMaterial({ color: 0x2f5a46, metalness: 0.5, roughness: 0.5 });
+    this.lanternMat = this.lanternMat || new THREE.MeshStandardMaterial({ color: 0xfff1cc, emissive: 0xffd28a, emissiveIntensity: 0 });
+    for (const l of this.wallLamps) {
+      const nx = Math.cos(l.yaw), nz = -Math.sin(l.yaw); // nach innen in den Hohlweg
+      const arm = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.035, 6, 12, Math.PI), greenL); arm.position.set(l.x, l.y, l.z); arm.rotation.y = l.yaw + Math.PI / 2; this.scene.add(arm);
+      const lan = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 0.35, 6), this.lanternMat); lan.position.set(l.x + nx * 0.9 * 0, l.y - 0.2, l.z); this.scene.add(lan);
     }
     // Alte grüne Laternen an den Brückenecken
     this.lanternMat = new THREE.MeshStandardMaterial({ color: 0xfff1cc, emissive: 0xffd28a, emissiveIntensity: 0 });
@@ -660,6 +717,12 @@ export class CityMode {
     const railMat = new THREE.MeshStandardMaterial({ color: 0x3d4347, metalness: 0.6, roughness: 0.4 });
     if (stone.length) { const m = new THREE.Mesh(mergeGeometries(stone), stoneMat); m.castShadow = true; m.receiveShadow = true; this.scene.add(m); }
     if (rail.length) { const m = new THREE.Mesh(mergeGeometries(rail), railMat); m.castShadow = true; this.scene.add(m); }
+    const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#b9b7b3'; g.fillRect(0, 0, w, h); speckle(g, w, h, 3000, 0.18); }, [1, 1]), roughness: 0.95 });
+    const brickMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#d8cfc4'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 8) for (let x = (y / 8) % 2 ? -8 : 0; x < w; x += 16) { const v = 120 + Math.random() * 40; g.fillStyle = `rgb(${v + 30},${v * 0.55},${v * 0.42})`; g.fillRect(x + 1, y + 1, 14, 6); } }, [1, 1]), roughness: 0.9 });
+    const rubbleMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#6b6153'; g.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { const v = 90 + Math.random() * 60; g.fillStyle = `rgb(${v + 12},${v + 4},${v - 10})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 5 + Math.random() * 9, 4 + Math.random() * 6, Math.random() * 3, 0, 7); g.fill(); } }, [1, 1]), roughness: 1 });
+    const scaleUV = (geos, k) => { for (const g of geos) { const uv = g.attributes.uv; if (!uv) continue; g.computeBoundingBox(); const bb = g.boundingBox, sx = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z), sy = bb.max.y - bb.min.y; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx / k, uv.getY(i) * sy / k); } };
+    scaleUV(brick, 1.5); scaleUV(rubble, 2.5);
+    for (const [list, mat] of [[plaster, plasterMat], [brick, brickMat], [rubble, rubbleMat]]) if (list.length) { const m = new THREE.Mesh(mergeGeometries(list), mat); m.castShadow = true; m.receiveShadow = true; this.scene.add(m); }
   }
 
   buildBuildings() {
@@ -975,7 +1038,7 @@ export class CityMode {
     const spots = [];
     const ok = (x, z, w = 1.3) => !this.blocked(x, z, w) && !spots.some((p) => Math.hypot(p.x - x, p.z - z) < 2.5);
     for (const rd of this.roadList) {
-      if (!['residential', 'tertiary', 'unclassified', 'living_street'].includes(rd.t) || !rd.path || rd.path.total < 40 || rd.bridge) continue;
+      if (!['residential', 'tertiary', 'unclassified', 'living_street'].includes(rd.t) || !rd.path || rd.path.total < 40 || rd.bridge || rd.name === 'Hundskehle') continue;
       const side = (rd.id.charCodeAt(rd.id.length - 1) % 2) ? 1 : -1;
       for (let s0 = 14; s0 < rd.path.total - 14; s0 += 5.6) {
         if (rnd() < 0.35) continue;
@@ -1688,9 +1751,9 @@ export class CityMode {
 
   bridgeY(rd, x, z) {
     const a = rd.p[0], b = rd.p[rd.p.length - 1];
-    const ha = MAP.surface(a[0], a[1]), hb = MAP.surface(b[0], b[1]), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const ha = rd.ya ?? MAP.surface(a[0], a[1]), hb = rd.yb ?? MAP.surface(b[0], b[1]), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / (L * L)));
-    return ha + (hb - ha) * t + 0.25;
+    return ha + (hb - ha) * t + (rd.ya != null ? 0 : 0.25);
   }
 
   checkPlaces() {
