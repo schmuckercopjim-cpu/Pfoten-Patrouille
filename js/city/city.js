@@ -3,6 +3,7 @@
 import * as THREE from '../three/three.module.js';
 import { mergeGeometries } from '../three/BufferGeometryUtils.js';
 import * as MAP from './map.js';
+import * as B from './buildings.js';
 import * as L from '../game3d/landmarks.js';
 import * as V from './vehicles.js';
 import * as P from './people.js';
@@ -36,11 +37,46 @@ function speckle(g, w, h, n, alpha) {
   }
 }
 const asphaltTex = () => canvasTex(128, 256, (g, w, h) => {
-  g.fillStyle = '#5b5e62'; g.fillRect(0, 0, w, h); speckle(g, w, h, 3000, 0.25);
+  g.fillStyle = '#74777b'; g.fillRect(0, 0, w, h); speckle(g, w, h, 3000, 0.25);
   g.fillStyle = 'rgba(255,255,255,0.85)';
   for (let y = 0; y < h; y += 64) g.fillRect(w / 2 - 2, y, 4, 32);
   g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(4, 0, 3, h); g.fillRect(w - 7, 0, 3, h);
 });
+const asphaltPlain = () => canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#7a7d81'; g.fillRect(0, 0, w, h); speckle(g, w, h, 2500, 0.25); });
+// Polygon (mit Löchern) aufs Gelände legen: triangulieren und fein unterteilen
+function drapePolygon(poly, holes, yOff, lift = 0, uvScale = 1 / 3) {
+  const contour = poly.map(([x, z]) => new THREE.Vector2(x, z)), hs = holes.map((h) => h.map(([x, z]) => new THREE.Vector2(x, z)));
+  let faces; try { faces = THREE.ShapeUtils.triangulateShape(contour, hs); } catch { return null; }
+  if (!faces.length) return null;
+  const all = [...contour, ...hs.flat()];
+  let tris = faces.map((f) => f.map((i) => [all[i].x, all[i].y]));
+  for (let it = 0; it < 6; it++) { // unterteilen bis Kanten < 8 m
+    const out = []; let split = false;
+    for (const [a, b, c] of tris) {
+      const l = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(b[0] - c[0], b[1] - c[1]), Math.hypot(c[0] - a[0], c[1] - a[1]));
+      if (l < 8) { out.push([a, b, c]); continue; }
+      split = true;
+      const ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bc = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2], ca = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
+      out.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+    }
+    tris = out; if (!split || tris.length > 20000) break;
+  }
+  // Wasser: ebene Fläche auf Höhe des tiefsten Punkts
+  let flat = null;
+  if (yOff == null) { flat = Infinity; for (const [x, z] of poly) flat = Math.min(flat, height(x, z)); flat += 0.15; }
+  const pos = [], uv = [];
+  for (const t of tris) {
+    const [a, b, c] = t;
+    const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const order = cross > 0 ? [a, c, b] : [a, b, c];
+    for (const [x, z] of order) { pos.push(x, flat ?? height(x, z) + yOff + lift, z); uv.push(x * uvScale, z * uvScale); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
 const pavingTex = (base) => canvasTex(128, 128, (g, w, h) => {
   g.fillStyle = base; g.fillRect(0, 0, w, h);
   for (let y = 0; y < h; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < w; x += 16) {
@@ -190,13 +226,22 @@ const TIME_NAME = { echt: 'Echtzeit', tag: 'Tag', abend: 'Abend', nacht: 'Nacht'
 const SEASON_MODES = ['echt', 'fruehling', 'sommer', 'herbst', 'winter'];
 
 // ============================================================ Stadtmodus
+let cityData = null;
+/** Stadtdaten (OpenStreetMap-Auszug) einmal laden */
+export async function loadCityData() {
+  if (!cityData) cityData = await (await fetch('assets/city/klosterneuburg.json')).json();
+  return cityData;
+}
+
 export class CityMode {
   constructor(overlay, opts) {
     this.overlay = overlay; this.opts = opts;
     this.ctx = overlay.getContext('2d');
     this.heroId = opts.hero || 'bello';
     this.quality = opts.quality || 'scharf';
-    const sv = opts.save || {};
+    this.data = opts.data;
+    let sv = opts.save || {};
+    if (sv.mapV !== MAP.MAP_VERSION) sv = { timeMode: sv.timeMode, seasonMode: sv.seasonMode };
     this.found = new Set(sv.paws || []);
     this.visited = new Set(sv.places || []);
     this.timeMode = sv.timeMode || 'echt';
@@ -209,9 +254,9 @@ export class CityMode {
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.3, 6000);
     this.build();
     // Spieler
-    const start = sv.x != null ? { x: sv.x, z: sv.z } : { x: -205, z: 32 };
+    const start = sv.x != null ? { x: sv.x, z: sv.z } : { x: -45, z: 232 };
     this.player = { x: start.x, z: start.z, y: height(start.x, start.z), vy: 0, ground: true, speed: 0, face: sv.face ?? Math.PI, cheer: 0, bump: 0, inWater: false };
-    this.camYaw = sv.camYaw ?? 0.3;
+    this.camYaw = sv.camYaw ?? 0.2;
     this.camPitch = 0.3;
     this.hero = heroInstance(this.heroId, { scale: HERO_H[this.heroId] / heroHeight(this.heroId), turn: 0 });
     this.scene.add(this.hero.root);
@@ -230,6 +275,7 @@ export class CityMode {
     P.loadPeople().then(() => { if (!this.dead) this.spawnPeople(); });
     this.say(`Kommissarin Klecks: Professor Zahnrad hat ${MAP.PAWS.length} goldene Pfotenmarken in Klosterneuburg versteckt. Findet sie alle!`, 6);
     if (sv.x != null) this.say('Willkommen zurück! Du bist dort, wo du aufgehört hast.', 3);
+    this.say('Stadtplan: © OpenStreetMap-Mitwirkende', 4);
   }
 
   setupRenderer() {
@@ -250,18 +296,17 @@ export class CityMode {
 
   // ------------------------------------------------------------ Welt aufbauen
   build() {
-    const s = this.scene;
+    const s = this.scene, D = this.data;
     this.colliders = []; this.grid = new Map();
+    MAP.setCreek(D.creek || []);
     // Himmel
-    const skyGeo = new THREE.SphereGeometry(4000, 24, 12);
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() } },
       vertexShader: 'varying float vY; void main(){ vY = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying float vY; void main(){ float k = smoothstep(-0.05, 0.45, vY); gl_FragColor = vec4(mix(bottom, top, k), 1.0); }',
     });
-    this.sky = new THREE.Mesh(skyGeo, this.skyMat); s.add(this.sky);
-    // Sterne
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 24, 12), this.skyMat); s.add(this.sky);
     const sp = [];
     for (let i = 0; i < 900; i++) { const a = rnd() * Math.PI * 2, e = 0.08 + rnd() * 1.4; sp.push(Math.cos(a) * Math.cos(e) * 3500, Math.sin(e) * 3500, Math.sin(a) * Math.cos(e) * 3500); }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
@@ -270,26 +315,26 @@ export class CityMode {
     this.sunDisc = new THREE.Mesh(new THREE.SphereGeometry(70, 16, 12), new THREE.MeshBasicMaterial({ color: 0xfff1c4, fog: false }));
     this.moon = new THREE.Mesh(new THREE.SphereGeometry(55, 16, 12), new THREE.MeshBasicMaterial({ color: 0xe8eefc, fog: false }));
     s.add(this.sunDisc, this.moon);
-    // Licht
     this.hemi = new THREE.HemisphereLight(0xdfefff, 0x5a6a48, 1.4); s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
     this.sun.castShadow = true;
     const sm = this.quality === 'schnell' ? 1024 : 2048;
     this.sun.shadow.mapSize.set(sm, sm);
-    Object.assign(this.sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 500 });
-    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04;
+    Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 600 });
+    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     s.add(this.sun, this.sun.target);
     s.fog = new THREE.Fog(0xcfe0ec, 150, 900);
     this.lampLights = [];
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffc98a, 0, 26, 1.6); s.add(l); this.lampLights.push(l); }
 
+    this.buildRoads();       // zuerst: Gelände-Farben, Bäume und Schilder brauchen Wege, Flächen und Gebäude
+    this.buildAreas();
+    this.buildBuildings();
     this.buildTerrain();
     this.buildWater();
-    this.buildRoads();
+    this.buildBarriers();
     this.buildLandmarks();
-    this.buildHouses();
     this.buildTrees();
-    this.buildVines();
     this.buildLamps();
     this.buildSigns();
     this.buildRail();
@@ -299,8 +344,8 @@ export class CityMode {
     this.buildMinimap();
   }
 
-  addBox(x, z, hw, hd, yaw) { this.addCollider({ type: 'box', x, z, hw, hd, c: Math.cos(yaw), s: Math.sin(yaw), r: Math.hypot(hw, hd) }); }
-  addCircle(x, z, r) { this.addCollider({ type: 'circle', x, z, r }); }
+  addBox(x, z, hw, hd, yaw, top) { this.addCollider({ type: 'box', x, z, hw, hd, c: Math.cos(yaw), s: Math.sin(yaw), r: Math.hypot(hw, hd), top }); }
+  addCircle(x, z, r, top) { this.addCollider({ type: 'circle', x, z, r, top }); }
   addCollider(c) {
     this.colliders.push(c);
     const r = c.r, x0 = Math.floor((c.x - r) / 40), x1 = Math.floor((c.x + r) / 40), z0 = Math.floor((c.z - r) / 40), z1 = Math.floor((c.z + r) / 40);
@@ -312,149 +357,267 @@ export class CityMode {
   blocked(x, z, r, y = -Infinity) {
     for (const c of this.near(x, z)) {
       if (c.top != null && y > c.top) continue;
-      if (c.type === 'circle') { if (Math.hypot(x - c.x, z - c.z) < c.r + r) return true; continue; }
+      if (c.type === 'circle') { if (Math.hypot(x - c.x, z - c.z) < c.r + r) return c; continue; }
+      if (c.type === 'poly') {
+        if (x < c.x0 - r || x > c.x1 + r || z < c.z0 - r || z > c.z1 + r) continue;
+        const inHole = c.holes.some((h) => B.inPoly(x, z, h) && B.distPolyEdge(x, z, h) > r);
+        if (inHole) continue;
+        if (B.inPoly(x, z, c.poly) || B.distPolyEdge(x, z, c.poly) < r) return c;
+        if (c.holes.some((h) => B.distPolyEdge(x, z, h) < r)) return c;
+        continue;
+      }
       const dx = x - c.x, dz = z - c.z, lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
-      if (Math.abs(lx) < c.hw + r && Math.abs(lz) < c.hd + r) return true;
+      if (Math.abs(lx) < c.hw + r && Math.abs(lz) < c.hd + r) return c;
     }
-    return false;
+    return null;
+  }
+
+  // Straßen-Index (für Gelände-Farbe, Bäume, „bin ich auf der Straße?“)
+  roadIndex() {
+    this.roadGrid = new Map();
+    this.roadList.forEach((rd, i) => {
+      for (let k = 0; k < rd.p.length - 1; k++) {
+        const [ax, az] = rd.p[k], [bx, bz] = rd.p[k + 1];
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 10));
+        for (let j = 0; j <= n; j++) {
+          const key = Math.floor((ax + (bx - ax) * j / n) / 20) * 10007 + Math.floor((az + (bz - az) * j / n) / 20);
+          if (!this.roadGrid.has(key)) this.roadGrid.set(key, new Set());
+          this.roadGrid.get(key).add(i);
+        }
+      }
+    });
+  }
+  roadAt(x, z, extra = 0) {
+    const s = this.roadGrid.get(Math.floor(x / 20) * 10007 + Math.floor(z / 20));
+    if (!s) return null;
+    let best = null, bd = Infinity;
+    for (const i of s) { const rd = this.roadList[i], d = MAP.distToPolyline(x, z, rd.p) - rd.w / 2; if (d < extra && d < bd) { bd = d; best = rd; } }
+    return best;
   }
 
   buildTerrain() {
-    const W = 4400, D = 2600, cx = 100, cz = -150;
-    const geo = new THREE.PlaneGeometry(W, D, 330, 200);
-    geo.rotateX(-Math.PI / 2); geo.translate(cx, 0, cz);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)));
-    geo.computeVertexNormals();
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3), 3));
-    this.terrainGeo = geo;
-    const grass = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); speckle(g, w, h, 4000, 0.22); }, [W / 6, D / 6]);
-    this.terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grass, roughness: 0.95 }));
-    this.terrain.receiveShadow = true;
-    this.scene.add(this.terrain);
-    // Plätze (Pflaster)
-    const pav = pavingTex('#c8c2b6');
-    this.plazaMat = new THREE.MeshStandardMaterial({ map: pav, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    for (const pl of MAP.PLACES) {
-      if (!pl.plaza) continue;
-      const g = new THREE.CircleGeometry(pl.plaza, 40); g.rotateX(-Math.PI / 2); g.translate(pl.x, 0, pl.z);
-      const q = g.attributes.position, uv = g.attributes.uv;
-      for (let i = 0; i < q.count; i++) { q.setY(i, height(q.getX(i), q.getZ(i)) + 0.14); uv.setXY(i, q.getX(i) / 3, q.getZ(i) / 3); }
-      g.computeVertexNormals();
-      const m = new THREE.Mesh(g, this.plazaMat); m.receiveShadow = true; this.scene.add(m);
-    }
+    const mk = (W, D, step, cx, cz, sink) => {
+      const geo = new THREE.PlaneGeometry(W, D, Math.round(W / step), Math.round(D / step));
+      geo.rotateX(-Math.PI / 2); geo.translate(cx, 0, cz);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, height(x, z) - (sink && Math.abs(x) < 760 && z > -500 && z < 540 ? sink : 0)); }
+      geo.computeVertexNormals();
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3), 3));
+      return geo;
+    };
+    const fine = this.quality === 'schnell' ? 8 : 5;
+    this.terrainGeos = [mk(1600, 1100, fine, 0, 20, 0), mk(6000, 5000, 60, 0, 0, 4)];
+    const grass = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); speckle(g, w, h, 4000, 0.22); }, [300, 200]);
+    this.terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grass, roughness: 0.95 });
+    for (const g of this.terrainGeos) { const m = new THREE.Mesh(g, this.terrainMat); m.receiveShadow = true; this.scene.add(m); }
+    // Flächen-Typ je Geländepunkt vorberechnen (Park, Wald, Stadtboden)
+    const parks = this.data.areas.filter((a) => a.k === 'park' || a.k === 'forest');
+    this.terrainKind = this.terrainGeos.map((geo) => {
+      const p = geo.attributes.position, out = new Uint8Array(p.count);
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i);
+        let k = 0; // 0 = Wiese
+        for (const a of parks) if (a.bb && x > a.bb[0] && x < a.bb[1] && z > a.bb[2] && z < a.bb[3] && B.inPoly(x, z, a.p)) { k = a.k === 'forest' ? 2 : 1; break; }
+        if (!k && this.townGround(x, z)) k = 3;
+        if (!k && (z > 480 || x < -800 || x > 800)) k = 2;
+        out[i] = k;
+      }
+      return out;
+    });
+  }
+  // Stadtboden: dicht bebaut (Höfe, Pflaster) – grob über die Gebäudedichte
+  townGround(x, z) {
+    let n = 0;
+    for (const c of this.near(x, z)) if (c.type === 'poly' && Math.abs(c.x - x) < 25 && Math.abs(c.z - z) < 25) n++;
+    return n >= 3;
   }
 
   colorTerrain(season) {
-    const p = this.terrainGeo.attributes.position, col = this.terrainGeo.attributes.color, c = new THREE.Color();
-    const base = { winter: 0xeef3f7, fruehling: 0x7fb35a, sommer: 0x6f9e48, herbst: 0x8a9a4a }[season];
-    const forest = { winter: 0xdfe7ec, fruehling: 0x4f8a3e, sommer: 0x46753a, herbst: 0x6f6a35 }[season];
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
-      c.setHex(base);
-      const f = smooth(300, 480, z) + smooth(-500, -700, x) * smooth(150, 300, z);
-      c.lerp(new THREE.Color(forest), Math.min(1, f));
-      if (z < MAP.DONAU_Z + 10 && z > -700 && y < 0.6) c.setHex(season === 'winter' ? 0xcfd6d8 : 0xb9ab86); // Sandufer
-      const v = 0.92 + ((Math.sin(x * 0.13) * Math.cos(z * 0.11) + 1) * 0.05);
-      col.setXYZ(i, c.r * v, c.g * v, c.b * v);
+    const col = new THREE.Color();
+    const C = {
+      winter: [0xeef3f7, 0xe8eef2, 0xdde5ea, 0xd8dcde], fruehling: [0x86b85e, 0x79b04f, 0x4f8a3e, 0xb7b0a2],
+      sommer: [0x74a24a, 0x6a9c42, 0x46753a, 0xb5ad9f], herbst: [0x8f9c4c, 0x8a9a46, 0x6f6a35, 0xb1a998],
+    }[season];
+    this.terrainGeos.forEach((geo, gi) => {
+      const p = geo.attributes.position, c = geo.attributes.color, kinds = this.terrainKind[gi];
+      for (let i = 0; i < p.count; i++) {
+        col.setHex(C[kinds[i]]);
+        const x = p.getX(i), z = p.getZ(i), v = 0.93 + ((Math.sin(x * 0.13) * Math.cos(z * 0.11) + 1) * 0.04);
+        c.setXYZ(i, col.r * v, col.g * v, col.b * v);
+      }
+      c.needsUpdate = true;
+    });
+  }
+
+  // kleine Flächen (Pflaster, Parkplätze, Sportplätze, Becken, Bahnsteige) als Beläge über dem Gelände
+  buildAreas() {
+    for (const a of this.data.areas) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of a.p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      a.bb = [x0, x1, z0, z1];
     }
-    col.needsUpdate = true;
+    const pav = pavingTex('#c8c2b6');
+    const off = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+    this.areaMats = {
+      paving: new THREE.MeshStandardMaterial({ map: pav, roughness: 0.9, ...off }),
+      parking: new THREE.MeshStandardMaterial({ color: 0x6f7276, map: asphaltPlain(), roughness: 0.9, ...off }),
+      pitch: new THREE.MeshStandardMaterial({ color: 0x5f9a4a, roughness: 0.9, ...off }),
+      track: new THREE.MeshStandardMaterial({ color: 0xb5553f, roughness: 0.9, ...off }),
+      flowerbed: new THREE.MeshStandardMaterial({ color: 0x7d5a3a, roughness: 1, ...off }),
+      platform: new THREE.MeshStandardMaterial({ color: 0xb0aaa0, roughness: 0.9, ...off }),
+    };
+    this.waterAreas = [];
+    const geos = {};
+    for (const a of this.data.areas) {
+      const kind = a.k === 'pool' || a.k === 'water' ? 'water' : a.k;
+      if (!this.areaMats[kind] && kind !== 'water') continue;
+      const g = drapePolygon(a.p, a.holes || [], kind === 'water' ? null : 0.18, kind === 'platform' ? 0.9 : 0, 1 / 3);
+      if (!g) continue;
+      if (kind === 'water') { this.waterAreas.push(a); g.translate(0, 0, 0); (geos.water ||= []).push(g); continue; }
+      (geos[kind] ||= []).push(g);
+    }
+    this.areaMeshes = [];
+    for (const [k, list] of Object.entries(geos)) {
+      if (k === 'water') { this.waterGeos = list; continue; }
+      const m = new THREE.Mesh(mergeGeometries(list), this.areaMats[k]); m.receiveShadow = true; this.scene.add(m);
+    }
   }
 
   buildWater() {
-    const water = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 120; i++) { g.fillStyle = 'rgba(160,200,220,0.35)'; g.fillRect(Math.random() * w, Math.random() * h, 18, 2); } }, [60, 10]);
+    const water = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 120; i++) { g.fillStyle = 'rgba(160,200,220,0.35)'; g.fillRect(Math.random() * w, Math.random() * h, 18, 2); } }, [0.05, 0.05]);
     this.waterTex = water;
     this.waterMat = new THREE.MeshStandardMaterial({ color: 0x4e7f8e, map: water, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.92 });
-    const d = new THREE.Mesh(new THREE.PlaneGeometry(6000, 300), this.waterMat);
-    d.rotation.x = -Math.PI / 2; d.position.set(100, -0.5, -585); this.scene.add(d);
+    this.poolMat = new THREE.MeshStandardMaterial({ color: 0x3fb4dc, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.9 });
+    if (this.waterGeos?.length) for (const g of this.waterGeos) this.scene.add(new THREE.Mesh(g, this.poolMat));
+    // Donau (außerhalb des Kartenausschnitts, im Norden)
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(8000, 600), this.waterMat);
+    d.rotation.x = -Math.PI / 2; d.position.set(0, -2.2, -1000); this.scene.add(d);
     // Kierlingbach
-    const path = samplePath(MAP.CREEK);
-    const cg = stripGeometry(path, 4.5, 0, 1, 6, (x, z) => height(x, z) + 0.75);
-    const creek = new THREE.Mesh(cg, this.waterMat); this.scene.add(creek);
+    if (this.data.creek?.length > 1) {
+      const path = samplePath(this.data.creek);
+      this.creekPath = path;
+      const cg = stripGeometry(path, 4.2, 0, 1, 6, (x, z) => height(x, z) + 0.8);
+      const uv = cg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.2, uv.getY(i) * 0.3);
+      this.scene.add(new THREE.Mesh(cg, this.waterMat));
+    }
     // Schiff auf der Donau
     const ship = new THREE.Group();
     const hull = new THREE.Mesh(new THREE.BoxGeometry(85, 3, 11), new THREE.MeshStandardMaterial({ color: 0x2b2f36 })); hull.position.y = 0.8; ship.add(hull);
     const cargo = new THREE.Mesh(new THREE.BoxGeometry(60, 1.5, 9.5), new THREE.MeshStandardMaterial({ color: 0x8a5a3a })); cargo.position.set(-6, 3, 0); ship.add(cargo);
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(7, 5, 9), new THREE.MeshStandardMaterial({ color: 0xf0f0f0 })); bridge.position.set(36, 4.5, 0); ship.add(bridge);
-    ship.position.set(-900, -0.3, -600); this.scene.add(ship); this.ship = ship;
+    ship.position.set(-900, -2, -950); this.scene.add(ship); this.ship = ship;
   }
 
   buildRoads() {
-    const asphalt = asphaltTex();
-    this.roadMat = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    this.walkMat = new THREE.MeshStandardMaterial({ map: pavingTex('#b4aea3'), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    this.paths = [];
-    for (const e of MAP.EDGES) {
-      const path = samplePath(MAP.edgePoints(e));
-      e.path = path;
-      const walk = new THREE.Mesh(stripGeometry(path, e.w + 5.5, 0.08, 4, 3), this.walkMat); walk.receiveShadow = true; this.scene.add(walk);
-      const road = new THREE.Mesh(stripGeometry(path, e.w, 0.16, 1, 12), this.roadMat); road.receiveShadow = true; this.scene.add(road);
+    this.roadList = this.data.roads;
+    this.roadIndex();
+    const main = asphaltTex(), plain = asphaltPlain();
+    const po = (f) => ({ polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f });
+    this.roadMats = {
+      main: new THREE.MeshStandardMaterial({ map: main, roughness: 0.85, ...po(-4) }),
+      minor: new THREE.MeshStandardMaterial({ map: plain, roughness: 0.85, ...po(-4) }),
+      walk: new THREE.MeshStandardMaterial({ map: pavingTex('#b9b3a8'), roughness: 0.9, ...po(-3) }),
+      path: new THREE.MeshStandardMaterial({ color: 0xb8a588, map: plain, roughness: 1, ...po(-3) }),
+      curb: new THREE.MeshStandardMaterial({ map: pavingTex('#b4aea3'), roughness: 0.9, ...po(-1) }),
+    };
+    const geos = { main: [], minor: [], walk: [], path: [], curb: [] };
+    const yFor = (rd) => {
+      if (!rd.bridge) return null;
+      const a = rd.p[0], b = rd.p[rd.p.length - 1];
+      const ha = height(a[0], a[1]), hb = height(b[0], b[1]);
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return (x, z) => { const t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / (L * L))); return Math.max(ha + (hb - ha) * t, height(x, z)) + 0.25; };
+    };
+    for (const rd of this.roadList) {
+      if (rd.tunnel) continue;
+      const path = samplePath(rd.p);
+      rd.path = path;
+      const t = rd.t, yf = yFor(rd);
+      if (['primary', 'secondary', 'tertiary', 'primary_link'].includes(t)) {
+        geos.curb.push(stripGeometry(path, rd.w + 4.5, 0.1, 4, 3, yf && ((x, z) => yf(x, z) - 0.05)));
+        geos.main.push(stripGeometry(path, rd.w, 0.18, 1, 12, yf));
+      } else if (['residential', 'unclassified', 'service', 'living_street'].includes(t)) {
+        if (t !== 'service') geos.curb.push(stripGeometry(path, rd.w + 3, 0.1, 3, 3, yf && ((x, z) => yf(x, z) - 0.05)));
+        geos.minor.push(stripGeometry(path, rd.w, 0.18, 1, 8, yf));
+      } else if (['pedestrian', 'footway', 'steps', 'cycleway'].includes(t)) geos.walk.push(stripGeometry(path, rd.w, 0.14, rd.w / 2, 3, yf));
+      else geos.path.push(stripGeometry(path, rd.w, 0.12, 1, 6, yf));
     }
-    // Straßengraph
-    this.adj = {};
-    MAP.EDGES.forEach((e, i) => { (this.adj[e.a] ||= []).push(i); (this.adj[e.b] ||= []).push(i); });
+    for (const [k, list] of Object.entries(geos)) {
+      if (!list.length) continue;
+      const m = new THREE.Mesh(mergeGeometries(list), this.roadMats[k]); m.receiveShadow = true; this.scene.add(m);
+    }
+  }
+
+  buildBuildings() {
+    const res = B.buildBuildings(this.data.buildings, height);
+    this.scene.add(res.group);
+    this.bld = res;
+    for (const c of res.colliders) this.addCollider(c);
+  }
+
+  buildBarriers() {
+    const wallMat = new THREE.MeshStandardMaterial({ map: pavingTex('#c9c0ad'), roughness: 0.95 });
+    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x3e4448, roughness: 0.6, metalness: 0.4, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x3f6f34, roughness: 1 });
+    const geos = { wall: [], fence: [], hedge: [] };
+    for (const b of this.data.barriers) {
+      if (b.k === 'platform') continue;
+      const kind = b.k === 'hedge' ? 'hedge' : b.k === 'fence' ? 'fence' : 'wall';
+      const h = kind === 'fence' ? 1.3 : kind === 'hedge' ? 1.6 : b.k === 'retaining_wall' ? 2.2 : 2;
+      const th = kind === 'fence' ? 0.05 : kind === 'hedge' ? 0.9 : 0.5;
+      for (let i = 0; i < b.p.length - 1; i++) {
+        const [ax, az] = b.p[i], [bx, bz] = b.p[i + 1], L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.3) continue;
+        const ya = height(ax, az), yb = height(bx, bz), y = Math.min(ya, yb);
+        const g = new THREE.BoxGeometry(L, h + Math.abs(ya - yb) + 1, th);
+        g.translate(0, (h + Math.abs(ya - yb) + 1) / 2 - 1, 0);
+        g.rotateY(-Math.atan2(bz - az, bx - ax));
+        g.translate((ax + bx) / 2, y, (az + bz) / 2);
+        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * L / 3, uv.getY(k) * h / 3);
+        geos[kind].push(g);
+      }
+    }
+    for (const [k, list] of Object.entries(geos)) if (list.length) {
+      const m = new THREE.Mesh(mergeGeometries(list), k === 'wall' ? wallMat : k === 'fence' ? fenceMat : hedgeMat);
+      m.castShadow = k !== 'fence'; m.receiveShadow = true; this.scene.add(m);
+    }
   }
 
   buildLandmarks() {
     const s = this.scene;
-    const place = (obj0, x, z, yaw, scale, sink = 0.5) => {
-      const obj = mergeStatic(obj0);
-      obj.scale.setScalar(scale); obj.rotation.y = yaw;
-      obj.position.set(x, height(x, z) - sink, z); obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      s.add(obj); return obj;
+    const place = (obj0, x, z, scale, y = null, yaw = 0) => {
+      const obj = mergeStatic(obj0); obj.scale.setScalar(scale); obj.rotation.y = yaw;
+      obj.position.set(x, y ?? height(x, z) - 0.1, z); s.add(obj); return obj;
     };
-    // Stift Klosterneuburg (Kaisertrakt mit Kuppeln, Stiftskirche)
-    const sy = -0.55, sc = 0.17;
-    // Das Stift steht auf einer Terrasse: Stützmauern/Fundament reichen bis ins Tal hinunter
-    const stiftG = L.stift();
-    const wallTex = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#c9c0ad'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(90,80,65,0.35)'; for (let y = 0; y < h; y += 16) { g.fillRect(0, y, w, 2); for (let x = (y / 16) % 2 ? 0 : 16; x < w; x += 32) g.fillRect(x, y, 2, 16); } speckle(g, w, h, 800, 0.2); }, [10, 2]);
-    const found = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95 });
-    const fd = 160; // Tiefe des Fundaments in Modell-Einheiten (≈ 27 m)
-    const f1 = new THREE.Mesh(new THREE.BoxGeometry(1000, fd, 230), found); f1.position.set(0, -fd / 2 + 1, 0); stiftG.add(f1);
-    const f2 = new THREE.Mesh(new THREE.BoxGeometry(200, fd, 420), found); f2.position.set(-700, -fd / 2 + 1, -10); stiftG.add(f2);
-    const f3 = new THREE.Mesh(new THREE.BoxGeometry(560, fd, 360), found); f3.position.set(-380, -fd / 2 + 1, -60); stiftG.add(f3);
-    place(stiftG, 255, -15, sy, sc, 1);
-    const c = Math.cos(sy), sn = Math.sin(sy);
-    const toW = (lx, lz) => [255 + (lx * c + lz * sn) * sc, -15 + (-lx * sn + lz * c) * sc];
-    let [x, z] = toW(0, 0); this.addBox(x, z, 450 * sc + 13, 100 * sc, sy);
-    [x, z] = toW(-700, -80); this.addBox(x, z, 80 * sc + 2, 170 * sc + 2, sy);
-    [x, z] = toW(-700, 150); this.addCircle(x, z, 75 * sc + 6);
-    // Rathaus am Rathausplatz
-    place(L.rathaus(), 90, 50, 0, 0.065);
-    this.addBox(90, 50, 15.5, 5.6, 0);
-    // Pestsäule (Stadtplatz) & Sebastianisäule (Kierling)
-    place(L.column(320), -238, 40, 0, 0.03, 0.2); this.addCircle(-238, 40, 2.2);
-    place(L.column(220, false), -742, 34, 0, 0.03, 0.2); this.addCircle(-742, 34, 2.2);
-    // Bahnhof Klosterneuburg-Kierling
-    const bf = new THREE.Group();
-    const wall = new THREE.MeshStandardMaterial({ map: facadeTex(2, false), color: 0xf1e2b8 });
-    const b1 = new THREE.Mesh(new THREE.BoxGeometry(26, 7.5, 10), wall); b1.position.y = 3.75; bf.add(b1);
-    const r1 = new THREE.Mesh(roofGeometry(), new THREE.MeshStandardMaterial({ color: 0x8a3b2a })); r1.scale.set(27.5, 3.2, 11.5); r1.position.y = 7.5; bf.add(r1);
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(70, 0.3, 5), new THREE.MeshStandardMaterial({ color: 0x7c868e, metalness: 0.5 })); canopy.position.set(0, 4, -8.5); bf.add(canopy);
-    for (let i = -3; i <= 3; i++) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4), canopy.material); post.position.set(i * 10, 2, -10); bf.add(post); }
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(110, 0.8, 5), new THREE.MeshStandardMaterial({ color: 0xa9a49a })); platform.position.set(0, 0.4, -9); bf.add(platform);
-    bf.add(this.signMesh('Klosterneuburg-Kierling', 12, 1.4, '#ffffff', '#1f3b70', 0, 8.9, 5.1));
-    place(bf, -140, -212, 0, 1, 0.2);
-    this.addBox(-140, -212, 13.5, 5.5, 0);
-    // Happyland (Freizeitzentrum in der Au)
-    const hl = new THREE.Group();
-    const glass = new THREE.MeshStandardMaterial({ color: 0xbfe6f5, transparent: true, opacity: 0.55, roughness: 0.1, metalness: 0.3 });
-    const hall = new THREE.Mesh(new THREE.BoxGeometry(72, 11, 38), glass); hall.position.y = 5.5; hl.add(hall);
-    const steel = new THREE.MeshStandardMaterial({ color: 0xe8edf2, metalness: 0.6, roughness: 0.35 });
-    for (let i = -3; i <= 3; i++) { const arch = new THREE.Mesh(new THREE.TorusGeometry(19, 0.4, 6, 24, Math.PI), steel); arch.rotation.y = Math.PI / 2; arch.scale.y = 0.4; arch.position.set(i * 11, 11, 0); hl.add(arch); }
-    const roofG = new THREE.Mesh(new THREE.CylinderGeometry(19, 19, 72, 24, 1, true, -Math.PI / 2, Math.PI), glass); roofG.rotation.z = Math.PI / 2; roofG.scale.set(1, 1, 0.4); roofG.position.y = 11; hl.add(roofG);
-    const pts = []; for (let i = 0; i <= 40; i++) { const t = i / 40; pts.push(new THREE.Vector3(30 + Math.sin(t * 9) * 5, 15 - t * 14, 12 + Math.cos(t * 9) * 4)); }
-    const slide = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.9, 10, false), new THREE.MeshStandardMaterial({ color: 0xff6a3d, roughness: 0.4 })); hl.add(slide);
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(4, 16, 4), steel); tower.position.set(30, 8, 12); hl.add(tower);
-    hl.add(this.signMesh('HAPPYLAND', 20, 3, '#ff7a1a', '#ffffff', 0, 13.5, 19.3));
-    place(hl, 450, -322, 0.12, 1, 0.1);
-    this.addBox(450, -322, 37, 20, 0.12); this.addCircle(450 + 30, -322 + 12, 3);
-    // Ferne Berge: Leopoldsberg mit Kirche, Kahlenberg mit Sendemast, Bisamberg
-    const far = (obj) => mergeStatic(obj).traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.fog = false; o.castShadow = false; if (o.material.color) o.material.color.lerp(new THREE.Color(0x9fb4c2), 0.35); } });
+    // Säulen (Mariensäule, Pestsäule, Prandtsäule, Tutzsäule), Brunnen, Bildstöcke – Positionen aus OSM
+    for (const p of this.data.pois) {
+      if (p.k === 'column') { place(L.column(260, /pest|marien/i.test(p.name)), p.x, p.z, 0.028); this.addCircle(p.x, p.z, 1.8); }
+      else if (p.k === 'fountain') {
+        const g = new THREE.Group();
+        const stone = new THREE.MeshStandardMaterial({ color: 0xd2cbbb, roughness: 0.9 });
+        const basin = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.2, 0.8, 20, 1, true), stone); basin.position.y = 0.4; g.add(basin);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(3.05, 0.18, 6, 24), stone); rim.rotation.x = Math.PI / 2; rim.position.y = 0.8; g.add(rim);
+        const wat = new THREE.Mesh(new THREE.CircleGeometry(2.95, 20), this.poolMat || new THREE.MeshStandardMaterial({ color: 0x3fb4dc })); wat.rotation.x = -Math.PI / 2; wat.position.y = 0.6; g.add(wat);
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 2.6, 10), stone); col.position.y = 1.3; g.add(col);
+        const top = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), stone); top.position.y = 2.8; g.add(top);
+        const mg = mergeStatic(g); mg.position.set(p.x, height(p.x, p.z) + 0.1, p.z); s.add(mg); this.addCircle(p.x, p.z, 3.1);
+      } else if (p.k === 'shrine') {
+        const g = new THREE.Group();
+        const stone = new THREE.MeshStandardMaterial({ color: 0xdcd5c6 });
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.2, 0.5), stone); post.position.y = 1.1; g.add(post);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 0.6), stone); box.position.y = 2.6; g.add(box);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.6, 4), new THREE.MeshStandardMaterial({ color: 0x6a4030 })); roof.rotation.y = Math.PI / 4; roof.position.y = 3.35; g.add(roof);
+        const mg = mergeStatic(g); mg.position.set(p.x, height(p.x, p.z), p.z); s.add(mg); this.addCircle(p.x, p.z, 0.5);
+      }
+    }
+    // Kaiserkrone-Kuppel auf dem Kaisertrakt des Stifts (Ecke mit dem höheren Bauteil laut OSM)
+    const domeAt = (x, z, h, type, sc) => { const d = mergeStatic(L.dome(80, 120, type)); d.scale.setScalar(sc); d.position.set(x, height(x, z) + h, z); s.add(d); };
+    domeAt(81.5, 106.5, 17, 'krone', 0.1);
+    // Ferne Berge: Leopoldsberg, Kahlenberg (Wienerwald)
     const farObj = (o0, sc2, x2, y2, z2) => { const o = mergeStatic(o0); o.traverse((m) => { if (m.isMesh) { m.material = m.material.clone(); m.material.fog = false; m.castShadow = false; if (m.material.color) m.material.color.lerp(new THREE.Color(0x9fb4c2), 0.35); } }); o.scale.setScalar(sc2); o.position.set(x2, y2, z2); s.add(o); };
-    farObj(L.leopoldsberg(), 0.28, 1750, -30, 150);
-    farObj(L.kahlenberg(), 0.3, 1500, -30, 900);
-    farObj(L.hills(5000, 7, 0x456f3c), 0.35, -1500, -20, 1500);
+    farObj(L.leopoldsberg(), 0.3, 2300, -40, 1500);
+    farObj(L.kahlenberg(), 0.32, 1700, -40, 2400);
+    farObj(L.hills(6000, 7, 0x456f3c), 0.4, -2200, -20, 2400);
   }
 
   signMesh(text, w, h, bg, fg, x = 0, y = 0, z = 0) {
@@ -473,160 +636,71 @@ export class CityMode {
     return m;
   }
 
-  buildHouses() {
-    const houses = [];
-    const pastel = [0xf3e1b3, 0xf6d6c8, 0xd8e6c8, 0xf1ecd8, 0xe8d0a8, 0xcfe0ea, 0xf2c9a0, 0xe9e4f0, 0xf7f0c8, 0xe4c1a2];
-    const roofCols = [0x9a3a26, 0x7d2e22, 0xa8492f, 0x5d6b70, 0x6e3524];
-    const excl = (x, z, r) => {
-      if (z < MAP.DONAU_Z + 40 || x < MAP.BOUNDS.minX + 20 || x > MAP.BOUNDS.maxX) return true;
-      if (Math.hypot(x - 230, z + 20) < 115 + r) return true; // Stift
-      if (Math.hypot(x - 90, z - 50) < 18 + r) return true;
-      if (Math.abs(x + 140) < 22 + r && Math.abs(z + 212) < 14 + r) return true;
-      if (Math.abs(x - 450) < 45 + r && Math.abs(z + 322) < 30 + r) return true;
-      if (Math.abs(z - MAP.railZ(x)) < 9 + r) return true;
-      if (MAP.distToPolyline(x, z, MAP.CREEK) < 7 + r) return true;
-      if (Math.hypot(x + 380, z - 330) < 150) return true; // Weinberge
-      for (const p of MAP.PLACES) if (p.plaza && Math.hypot(x - p.x, z - p.z) < p.plaza + r + 1) return true;
-      for (const e of MAP.EDGES) if (MAP.distToPolyline(x, z, e.path.pts) < e.w / 2 + 2.8 + r * 0.8) return true;
-      for (const h of this.near(x, z)) if (h.house && Math.hypot(x - h.x, z - h.z) < (h.r0 + r) * 0.82) return true;
-      return false;
-    };
-    const tryHouse = (x, z, yaw, w, d, h, old) => {
-      const r = Math.hypot(w, d) / 2;
-      if (excl(x, z, Math.min(w, d) / 2)) return false;
-      // Hangneigung prüfen
-      let lo = Infinity, hi = -Infinity;
-      const c = Math.cos(yaw), s = Math.sin(yaw);
-      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        const lx = a * w / 2, lz = b * d / 2, y = height(x + lx * c + lz * s, z - lx * s + lz * c);
-        lo = Math.min(lo, y); hi = Math.max(hi, y);
-      }
-      if (hi - lo > 4) return false;
-      const col = { type: 'box', house: true, x, z, hw: w / 2, hd: d / 2, c: Math.cos(-yaw), s: Math.sin(-yaw), r, r0: r, top: lo + h + (hi - lo) + d * 0.45 };
-      this.addCollider(col);
-      houses.push({ x, z, yaw, w, d, h: h + (hi - lo), y: lo - 0.3, old, color: pastel[(rnd() * pastel.length) | 0], roof: roofCols[(rnd() * roofCols.length) | 0] });
-      return true;
-    };
-    for (const e of MAP.EDGES) {
-      const path = e.path;
-      for (const side of [-1, 1]) {
-        let s0 = 8 + rnd() * 6;
-        while (s0 < path.total - 8) {
-          const p = path.at(s0);
-          const old = Math.hypot(p.x - -220, p.z - 20) < 240 || Math.hypot(p.x - 85, p.z - 92) < 170 || Math.hypot(p.x + 760, p.z - 62) < 70;
-          const w = old ? range(9, 13) : range(9, 12), d = old ? range(11, 14) : range(9, 11), h = old ? range(9.5, 12.5) : range(6.2, 7.6);
-          const nx = -p.tz * side, nz = p.tx * side;
-          const off = e.w / 2 + 3 + d / 2;
-          const x = p.x + nx * off, z = p.z + nz * off;
-          const yaw = Math.atan2(-nx, -nz);
-          const ok = tryHouse(x, z, yaw, w, d, h, old);
-          if (ok && old) { // zweite Reihe in der Altstadt
-            const off2 = off + d / 2 + 6 + 6;
-            tryHouse(p.x + nx * off2, p.z + nz * off2, yaw, range(9, 12), range(10, 12), range(9, 11.5), true);
-          }
-          s0 += old ? w + 0.4 : w + range(7, 16);
-          if (!ok) s0 += 2;
-        }
-      }
-    }
-    this.houses = houses;
-    // Instanzen: Baukörper (Altstadt 3 Geschoße / Vorstadt 2 Geschoße) + Dächer
-    const box = new THREE.BoxGeometry(1, 1, 1); box.translate(0, 0.5, 0);
-    const mk = (floors) => new THREE.MeshStandardMaterial({ map: facadeTex(floors, false), emissiveMap: facadeTex(floors, true), emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.9 });
-    this.houseMats = [mk(3), mk(2)];
-    const roofGeo = roofGeometry();
-    this.roofMat = new THREE.MeshStandardMaterial({ roughness: 0.8, map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.18)'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 2); for (let y = 0; y < h; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < w; x += 8) g.fillRect(x, y, 1, 8); }, [6, 4]) });
-    const old = houses.filter((h) => h.old), sub = houses.filter((h) => !h.old);
-    this.houseMeshes = [];
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(), ps = new THREE.Vector3(), c = new THREE.Color();
-    [[old, 0], [sub, 1]].forEach(([list, mi]) => {
-      const bodies = new THREE.InstancedMesh(box, this.houseMats[mi], list.length);
-      const roofs = new THREE.InstancedMesh(roofGeo, this.roofMat, list.length);
-      list.forEach((h, i) => {
-        q.setFromAxisAngle(up, h.yaw);
-        m4.compose(ps.set(h.x, h.y, h.z), q, sc.set(h.w, h.h, h.d)); bodies.setMatrixAt(i, m4);
-        bodies.setColorAt(i, c.setHex(h.color));
-        m4.compose(ps.set(h.x, h.y + h.h, h.z), q, sc.set(h.w + 0.8, h.old ? h.d * 0.42 : h.d * 0.48, h.d + 1)); roofs.setMatrixAt(i, m4);
-        roofs.setColorAt(i, c.setHex(h.roof));
-      });
-      for (const m of [bodies, roofs]) { m.castShadow = true; m.receiveShadow = true; this.scene.add(m); }
-      this.houseMeshes.push({ bodies, roofs, list });
-    });
-  }
-
-  colorRoofs(season) {
-    const c = new THREE.Color(), snow = new THREE.Color(0xf4f7fa);
-    for (const { roofs, list } of this.houseMeshes) {
-      list.forEach((h, i) => { c.setHex(h.roof); if (season === 'winter') c.lerp(snow, 0.82); roofs.setColorAt(i, c); });
-      roofs.instanceColor.needsUpdate = true;
-    }
+  free(x, z, r = 1.5) {
+    if (this.blocked(x, z, r)) return false;
+    if (this.roadAt(x, z, r)) return false;
+    if (this.creekPath && MAP.creekDist(x, z) < 4 + r) return false;
+    return true;
   }
 
   buildTrees() {
     const trees = [];
-    const ok = (x, z, r = 2.5) => {
-      if (z < -690 || (z < MAP.DONAU_Z + 8 && z > -690)) return false;
-      if (Math.hypot(x - 230, z + 20) < 95) return false;
-      if (Math.abs(x - 450) < 42 && Math.abs(z + 322) < 26) return false;
-      if (Math.abs(z - MAP.railZ(x)) < 6) return false;
-      if (MAP.distToPolyline(x, z, MAP.CREEK) < 4) return false;
-      if (Math.hypot(x + 380, z - 330) < 150) return false;
-      for (const p of MAP.PLACES) if (p.plaza && Math.hypot(x - p.x, z - p.z) < p.plaza + 2) return false;
-      for (const e of MAP.EDGES) if (MAP.distToPolyline(x, z, e.path.pts) < e.w / 2 + 3) return false;
-      if (this.blocked(x, z, r)) return false;
-      return true;
-    };
-    const add = (x, z, near, conifer = rnd() < 0.3) => {
-      if (!ok(x, z)) return;
-      const s = range(0.8, 1.3);
+    const add = (x, z, near, conifer = rnd() < 0.25) => {
+      if (!this.free(x, z, 1.2)) return;
+      if (this.waterAreas.some((a) => B.inPoly(x, z, a.p))) return;
+      const s = range(0.75, 1.25);
       trees.push({ x, z, y: height(x, z), s, conifer, near, hue: rnd() });
-      if (near) this.addCircle(x, z, 0.45 * s);
+      if (near) this.addCircle(x, z, 0.45 * s, height(x, z) + 9);
     };
-    // Straßenbäume in der Vorstadt und entlang des Bachs
-    for (const e of MAP.EDGES) for (let s0 = 5; s0 < e.path.total; s0 += range(14, 24)) {
-      const p = e.path.at(s0), side = rnd() < 0.5 ? -1 : 1, off = e.w / 2 + 3.2;
-      add(p.x - p.tz * side * off, p.z + p.tx * side * off, true, false);
+    for (const [x, z] of this.data.trees) add(x, z, true, false);
+    // Parks, Gärten, Wald (Au) aus OSM-Flächen
+    for (const a of this.data.areas) {
+      if (a.k !== 'park' && a.k !== 'forest') continue;
+      const [x0, x1, z0, z1] = a.bb, area = (x1 - x0) * (z1 - z0);
+      const per = a.k === 'forest' ? 110 : 260;
+      const n = Math.min(a.k === 'forest' ? (this.quality === 'schnell' ? 300 : 600) : 200, Math.round(area / per));
+      for (let i = 0; i < n; i++) {
+        const x = range(x0, x1), z = range(z0, z1);
+        if (!B.inPoly(x, z, a.p)) continue;
+        if ((a.holes || []).some((h) => B.inPoly(x, z, h))) continue;
+        const inside = Math.abs(x) < 700 && z > -440 && z < 480;
+        add(x, z, inside && a.k !== 'forest', a.k === 'forest' ? rnd() < 0.1 : rnd() < 0.2);
+      }
     }
-    const cp = samplePath(MAP.CREEK);
-    for (let s0 = 0; s0 < cp.total; s0 += range(7, 12)) { const p = cp.at(s0), side = rnd() < 0.5 ? -1 : 1; add(p.x - p.tz * side * 6, p.z + p.tx * side * 6, true, false); }
-    // Stiftspark
-    for (let i = 0; i < 90; i++) { const a = rnd() * Math.PI * 2, r = range(100, 170); add(230 + Math.cos(a) * r, -20 + Math.sin(a) * r, true); }
-    // Gärten zwischen den Häusern
-    for (const h of this.houses) if (!h.old && rnd() < 0.7) {
-      const c = Math.cos(h.yaw), s = Math.sin(h.yaw), lz = -h.d / 2 - 5;
-      add(h.x + lz * s, h.z + lz * c, true);
+    // Ufer des Kierlingbachs
+    if (this.creekPath) for (let s0 = 0; s0 < this.creekPath.total; s0 += range(9, 16)) {
+      const p = this.creekPath.at(s0), side = rnd() < 0.5 ? -1 : 1;
+      add(p.x - p.tz * side * 5.5, p.z + p.tx * side * 5.5, true, false);
     }
-    // Wienerwald im Süden/Westen und Auwald an der Donau
-    const step = this.quality === 'schnell' ? 22 : 15;
-    for (let x = MAP.BOUNDS.minX - 300; x < MAP.BOUNDS.maxX + 300; x += step) for (let z = -460; z < 1300; z += step) {
-      const forest = z > 360 || (x < -520 && z > 170) || (z < -330 && z > -460);
-      if (!forest) continue;
-      if (rnd() < (z < -330 ? 0.4 : 0.6)) add(x + range(-4, 4), z + range(-4, 4), false, z > 360 ? rnd() < 0.45 : rnd() < 0.1);
+    // Wienerwald außerhalb (Süden, Westen) und Auwald im Norden – weit weg, einfach
+    const step = this.quality === 'schnell' ? 40 : 30;
+    for (let x = -1600; x < 1600; x += step) for (let z = -900; z < 1500; z += step) {
+      const ring = Math.abs(x) > 760 || z > 520 || z < -470;
+      if (!ring || (z < -700 && z > -1300)) continue;
+      if (rnd() < 0.55) add(x + range(-5, 5), z + range(-5, 5), false, z > 520 ? rnd() < 0.4 : rnd() < 0.1);
     }
-    // Nordufer
-    for (let x = -1500; x < 1700; x += 24) for (let z = -760; z > -1150; z -= 24) if (rnd() < 0.5) add(x + range(-4, 4), z, false, rnd() < 0.2);
     this.trees = trees;
     const trunkG = new THREE.CylinderGeometry(0.22, 0.32, 3, 6); trunkG.translate(0, 1.5, 0);
     const decG = new THREE.IcosahedronGeometry(2.6, 1); decG.scale(1, 1.15, 1); decG.translate(0, 5.2, 0);
     const conG = new THREE.ConeGeometry(2.4, 8, 7); conG.translate(0, 6, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 });
-    this.crownMat = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
-    this.treeMeshes = [];
     const decLow = new THREE.IcosahedronGeometry(2.6, 0); decLow.scale(1, 1.15, 1); decLow.translate(0, 5.2, 0);
     const conLow = new THREE.ConeGeometry(2.4, 8, 5); conLow.translate(0, 6, 0);
     const trunkLow = new THREE.CylinderGeometry(0.22, 0.32, 3, 4); trunkLow.translate(0, 1.5, 0);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 });
+    this.crownMat = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
+    this.treeMeshes = [];
     for (const near of [true, false]) {
       const list = trees.filter((t) => t.near === near);
-      const [trunkGeo, decGeo, conGeo] = near ? [trunkG, decG, conG] : [trunkLow, decLow, conLow];
+      const [tg, dg, cg] = near ? [trunkG, decG, conG] : [trunkLow, decLow, conLow];
       const dec = list.filter((t) => !t.conifer), con = list.filter((t) => t.conifer);
-      const tr = new THREE.InstancedMesh(trunkGeo, trunkMat, list.length);
-      const dm = new THREE.InstancedMesh(decGeo, this.crownMat, Math.max(1, dec.length));
-      const cm = new THREE.InstancedMesh(conGeo, this.crownMat, Math.max(1, con.length));
-      dm.count = dec.length; cm.count = con.length;
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
-      list.forEach((t, i) => { m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q, new THREE.Vector3(t.s, t.s, t.s)); tr.setMatrixAt(i, m4); });
-      dec.forEach((t, i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.hue * 6); m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q, new THREE.Vector3(t.s, t.s, t.s)); dm.setMatrixAt(i, m4); });
-      con.forEach((t, i) => { m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q, new THREE.Vector3(t.s, t.s * 1.1, t.s)); cm.setMatrixAt(i, m4); });
+      const tr = new THREE.InstancedMesh(tg, trunkMat, Math.max(1, list.length));
+      const dm = new THREE.InstancedMesh(dg, this.crownMat, Math.max(1, dec.length));
+      const cm = new THREE.InstancedMesh(cg, this.crownMat, Math.max(1, con.length));
+      tr.count = list.length; dm.count = dec.length; cm.count = con.length;
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      list.forEach((t, i) => { m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.identity(), new THREE.Vector3(t.s, t.s, t.s)); tr.setMatrixAt(i, m4); });
+      dec.forEach((t, i) => { q.setFromAxisAngle(up, t.hue * 6); m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q, new THREE.Vector3(t.s, t.s, t.s)); dm.setMatrixAt(i, m4); });
+      con.forEach((t, i) => { m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.identity(), new THREE.Vector3(t.s, t.s * 1.1, t.s)); cm.setMatrixAt(i, m4); });
       for (const m of [tr, dm, cm]) { m.castShadow = near; m.receiveShadow = near; this.scene.add(m); }
       this.treeMeshes.push({ dm, cm, dec, con });
     }
@@ -639,62 +713,45 @@ export class CityMode {
     }[season];
     for (const { dm, cm, dec, con } of this.treeMeshes) {
       dec.forEach((t, i) => { dm.setColorAt(i, c.setHex(decCols[Math.floor(t.hue * decCols.length) % decCols.length])); });
-      con.forEach((t, i) => { c.setHex(0x2f5a34); if (season === 'winter') c.lerp(new THREE.Color(0xf0f4f6), 0.45); con.length && cm.setColorAt(i, c); });
+      con.forEach((t, i) => { c.setHex(0x2f5a34); if (season === 'winter') c.lerp(new THREE.Color(0xf0f4f6), 0.45); cm.setColorAt(i, c); });
       if (dm.instanceColor) dm.instanceColor.needsUpdate = true;
       if (cm.instanceColor) cm.instanceColor.needsUpdate = true;
     }
-    // Winter: kahle Laubbäume etwas kleiner und lichter
     this.crownMat.transparent = season === 'winter';
     this.crownMat.opacity = season === 'winter' ? 0.75 : 1;
   }
 
-  buildVines() {
-    const pos = [];
-    for (let z = 200; z < 460; z += 3.6) for (let x = -540; x < -220; x += 2.6) {
-      if (((x + 380) / 160) ** 2 + ((z - 330) / 120) ** 2 > 1) continue;
-      pos.push([x, z]);
-    }
-    const geo = new THREE.BoxGeometry(2.4, 1.3, 0.55); geo.translate(0, 0.65, 0);
-    this.vineMat = new THREE.MeshStandardMaterial({ roughness: 1 });
-    const m = new THREE.InstancedMesh(geo, this.vineMat, pos.length);
-    const m4 = new THREE.Matrix4();
-    pos.forEach(([x, z], i) => { m4.makeTranslation(x, height(x, z) - 0.1, z); m.setMatrixAt(i, m4); });
-    this.scene.add(m);
-  }
-
   buildLamps() {
     this.lamps = [];
-    for (const e of MAP.EDGES) {
+    for (const rd of this.roadList) {
+      if (!['primary', 'tertiary', 'residential', 'living_street', 'pedestrian', 'unclassified', 'secondary'].includes(rd.t) || !rd.path) continue;
       let side = 1;
-      for (let s0 = 10; s0 < e.path.total - 5; s0 += 28) {
-        const p = e.path.at(s0), off = e.w / 2 + 1.4;
+      for (let s0 = 8; s0 < rd.path.total - 4; s0 += 26) {
+        const p = rd.path.at(s0), off = rd.w / 2 + 0.9;
         const x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
         if (this.blocked(x, z, 0.3)) { side = -side; continue; }
         this.lamps.push({ x, z, y: height(x, z), yaw: Math.atan2(p.tz * side, -p.tx * side) });
         side = -side;
       }
     }
-    for (const pl of MAP.PLACES) if (pl.plaza) for (let i = 0; i < 4; i++) {
-      const a = i / 4 * Math.PI * 2 + 0.4, x = pl.x + Math.cos(a) * (pl.plaza - 3), z = pl.z + Math.sin(a) * (pl.plaza - 3);
-      if (!this.blocked(x, z, 0.3)) this.lamps.push({ x, z, y: height(x, z), yaw: a, plaza: true });
-    }
     const pole = new THREE.CylinderGeometry(0.07, 0.1, 5, 6); pole.translate(0, 2.5, 0);
     const head = new THREE.BoxGeometry(0.5, 0.18, 0.35); head.translate(0, 5, 0.45);
     const arm = new THREE.BoxGeometry(0.06, 0.06, 0.6); arm.translate(0, 5.05, 0.25);
     const dark = new THREE.MeshStandardMaterial({ color: 0x2f3438, metalness: 0.5, roughness: 0.5 });
     this.lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffd28a, emissiveIntensity: 0 });
-    const meshes = [new THREE.InstancedMesh(pole, dark, this.lamps.length), new THREE.InstancedMesh(arm, dark, this.lamps.length), new THREE.InstancedMesh(head, this.lampHeadMat, this.lamps.length)];
+    const n = Math.max(1, this.lamps.length);
+    const meshes = [new THREE.InstancedMesh(pole, dark, n), new THREE.InstancedMesh(arm, dark, n), new THREE.InstancedMesh(head, this.lampHeadMat, n)];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
     this.lamps.forEach((l, i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), l.yaw); m4.compose(new THREE.Vector3(l.x, l.y, l.z), q, one); meshes.forEach((m) => m.setMatrixAt(i, m4)); });
-    meshes.forEach((m) => { m.castShadow = true; this.scene.add(m); });
-    // Lichtkegel am Boden (billiger als echte Lichter): weiche Kreise
+    meshes.forEach((m) => { m.count = this.lamps.length; m.castShadow = true; this.scene.add(m); });
     const glowTex = canvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,214,150,0.9)'); gr.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
     const pool = new THREE.PlaneGeometry(9, 9); pool.rotateX(-Math.PI / 2);
-    this.poolMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
-    const pools = new THREE.InstancedMesh(pool, this.poolMat, this.lamps.length);
-    this.lamps.forEach((l, i) => { const ox = Math.sin(l.yaw) * 0.6, oz = Math.cos(l.yaw) * 0.6; m4.makeTranslation(l.x + ox, height(l.x + ox, l.z + oz) + 0.25, l.z + oz); pools.setMatrixAt(i, m4); });
+    this.glowMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
+    const pools = new THREE.InstancedMesh(pool, this.glowMat, n);
+    this.lamps.forEach((l, i) => { const ox = Math.sin(l.yaw) * 0.6, oz = Math.cos(l.yaw) * 0.6; m4.makeTranslation(l.x + ox, height(l.x + ox, l.z + oz) + 0.3, l.z + oz); pools.setMatrixAt(i, m4); });
+    pools.count = this.lamps.length;
     this.scene.add(pools);
-    for (const l of this.lamps) this.addCircle(l.x, l.z, 0.15);
+    for (const l of this.lamps) this.addCircle(l.x, l.z, 0.15, l.y + 5);
   }
 
   buildSigns() {
@@ -703,50 +760,83 @@ export class CityMode {
     const mkSign = (text, x, z, yaw, w, bg, fg, hgt = 2.6) => {
       const g = new THREE.Group();
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, hgt + 0.4, 6), post); p.position.y = (hgt + 0.4) / 2; g.add(p);
-      const board = this.signMesh(text, w, w * 0.22, bg, fg, 0, hgt, 0.06); g.add(board);
+      g.add(this.signMesh(text, w, w * 0.22, bg, fg, 0, hgt, 0.06));
       g.position.set(x, height(x, z) - 0.1, z); g.rotation.y = yaw; s.add(g);
     };
-    // Ortsschilder an den Plätzen
-    for (const pl of MAP.PLACES) {
-      if (['donau', 'au', 'weinberge', 'stift'].includes(pl.id)) {
-        const x = pl.x + 8, z = pl.z + 6;
-        if (!this.blocked(x, z, 0.5)) mkSign(pl.name, x, z, 0.3, 3.4, '#1f5fa8', '#ffffff');
-        continue;
+    // Straßennamen-Schilder (blau, wie in Österreich) – je Straße eins pro ~250 m
+    const last = new Map();
+    for (const rd of this.roadList) {
+      if (!rd.name || !rd.path || rd.path.total < 25 || ['footway', 'path', 'steps', 'service'].includes(rd.t)) continue;
+      const p = rd.path.at(Math.min(10, rd.path.total / 2));
+      const prev = last.get(rd.name);
+      if (prev && prev.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 250)) continue;
+      const off = rd.w / 2 + 1.2, x = p.x - p.tz * off, z = p.z + p.tx * off;
+      if (this.blocked(x, z, 0.4)) continue;
+      mkSign(rd.name, x, z, Math.atan2(p.tx, p.tz) + Math.PI / 2, 2.4, '#1f4aa0', '#ffffff', 2.4);
+      if (!last.has(rd.name)) last.set(rd.name, []);
+      last.get(rd.name).push([p.x, p.z]);
+    }
+    // Namensschilder an bekannten Gebäuden (an der Wand zur nächsten Straße)
+    for (const b of this.data.buildings) {
+      if (!b.name || /^(Burg Kebap|Juri|Gyros|Pizzeria|Giant|KFZ)/.test(b.name)) continue;
+      let best = null, bd = Infinity;
+      for (let i = 0; i < b.p.length; i++) {
+        const [ax, az] = b.p[i], [bx, bz] = b.p[(i + 1) % b.p.length], L2 = Math.hypot(bx - ax, bz - az);
+        if (L2 < 4) continue;
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2, rd = this.roadAt(mx, mz, 30);
+        const d = rd ? MAP.distToPolyline(mx, mz, rd.p) : 99;
+        if (d < bd) { bd = d; best = { mx, mz, nx: -(bz - az) / L2, nz: (bx - ax) / L2 }; }
       }
-      const r = (pl.plaza || 20) - 4;
-      mkSign(pl.name, pl.x + r * 0.7, pl.z + r * 0.7, Math.PI / 4, 3.6, '#1f5fa8', '#ffffff', 2.8);
+      if (!best) continue;
+      // nach außen zeigen
+      let { nx, nz } = best;
+      if (B.inPoly(best.mx + nx * 0.5, best.mz + nz * 0.5, b.p)) { nx = -nx; nz = -nz; }
+      const w = Math.min(7, 1.2 + b.name.length * 0.28);
+      const sign = this.signMesh(b.name, w, 0.9, '#f6f1e4', '#5a3a1a');
+      sign.position.set(best.mx + nx * 0.12, height(best.mx, best.mz) + 3.4, best.mz + nz * 0.12);
+      sign.rotation.y = Math.atan2(nx, nz);
+      s.add(sign);
     }
-    // Straßennamen (einmal je Straße)
-    const seen = new Set();
-    for (const e of MAP.EDGES) {
-      if (seen.has(e.name)) continue; seen.add(e.name);
-      const p = e.path.at(Math.min(14, e.path.total / 2)), off = e.w / 2 + 2;
-      mkSign(e.name, p.x - p.tz * off, p.z + p.tx * off, Math.atan2(p.tx, p.tz) + Math.PI / 2, 2.6, '#1f4aa0', '#ffffff', 2.4);
-    }
-    // Ortstafeln (gelb-weiß) an den Stadteinfahrten
-    for (const [x, z, yaw] of [[-1080, 88, Math.PI / 2], [1220, 586, -Math.PI / 2]]) mkSign('Klosterneuburg', x, z + 7, yaw, 3.2, '#f2c200', '#111111', 1.8);
+    // Bahnhofs-Schild
+    const st = this.data.pois.find((p) => p.k === 'station');
+    if (st) mkSign('Klosterneuburg-Kierling', st.x + 8, st.z + 3, 0.9, 4.6, '#ffffff', '#1f3b70', 2.8);
+    // Ortstafeln an den Stadteinfahrten (Wiener Straße, Kierlinger Straße)
+    mkSign('Klosterneuburg', -700, 62, Math.PI / 2, 3.2, '#f2c200', '#111111', 1.8);
   }
 
   buildRail() {
-    const pts = [];
-    for (let x = -1400; x <= 1600; x += 20) pts.push([x, MAP.railZ(x)]);
-    const path = samplePath(pts);
-    const bed = new THREE.Mesh(stripGeometry(path, 4.2, 0.12, 1, 4, (x, z) => height(x, z) + 0.15), new THREE.MeshStandardMaterial({ color: 0x8b8276, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }));
-    bed.receiveShadow = true; this.scene.add(bed);
     const steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.8, roughness: 0.3 });
-    for (const o of [-0.72, 0.72]) {
-      const pp = pts.map(([x, z]) => [x, z + o]);
-      const r = new THREE.Mesh(stripGeometry(samplePath(pp), 0.12, 0.3, 1, 4, (x, z) => height(x, z - o) + 0.32), steel); this.scene.add(r);
+    const bedMat = new THREE.MeshStandardMaterial({ color: 0x8b8276, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+    const geos = [], rails = [];
+    for (const r of this.data.rails) {
+      const path = samplePath(r);
+      geos.push(stripGeometry(path, 3.6, 0.12, 1, 4));
+      for (const o of [-0.72, 0.72]) {
+        const off = path.pts.map((p, i) => { const q = path.at(path.len[i]); return [p[0] - q.tz * o, p[1] + q.tx * o]; });
+        rails.push(stripGeometry(samplePath(off), 0.12, 0.32, 1, 4));
+      }
     }
-    this.railPath = path;
+    if (geos.length) { const m = new THREE.Mesh(mergeGeometries(geos), bedMat); m.receiveShadow = true; this.scene.add(m); }
+    if (rails.length) this.scene.add(new THREE.Mesh(mergeGeometries(rails), steel));
+    this.trainPath = this.data.train?.length > 1 ? samplePath(this.data.train) : null;
     this.train = V.train(4); this.scene.add(this.train);
-    this.trainState = { x: -1500, dir: 1, wait: 8 };
+    this.trainState = { s: 0, dir: 1, wait: 8 };
+    // Bahnsteigdach am Bahnhof
+    const st = this.data.pois.find((p) => p.k === 'station');
+    if (st && this.trainPath) {
+      let bs = 0, bd = Infinity;
+      for (let s0 = 0; s0 < this.trainPath.total; s0 += 2) { const q = this.trainPath.at(s0), d = Math.hypot(q.x - st.x, q.z - st.z); if (d < bd) { bd = d; bs = s0; } }
+      this.stationS = bs;
+    }
   }
 
   buildPaws() {
     const gold = new THREE.MeshStandardMaterial({ color: 0xffcf3a, metalness: 0.75, roughness: 0.25, emissive: 0x6a4a00, emissiveIntensity: 0.6 });
     const beamMat = new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.paws = MAP.PAWS.map((p, i) => {
+    this.paws = MAP.PAWS.map((p0, i) => {
+      const p = { ...p0 };
+      // falls in einem Gebäude: zur nächsten freien Stelle schieben
+      for (let k = 0; k < 40 && this.blocked(p.x, p.z, 0.8); k++) { const a = k * 2.4, r = 1 + k * 0.6; p.x = p0.x + Math.cos(a) * r; p.z = p0.z + Math.sin(a) * r; }
       const g = new THREE.Group();
       const pad = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 10), gold); pad.scale.set(1, 0.85, 0.35); g.add(pad);
       for (const [x, y] of [[-0.3, 0.32], [-0.1, 0.45], [0.1, 0.45], [0.3, 0.32]]) { const t = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), gold); t.scale.z = 0.4; t.position.set(x, y, 0); g.add(t); }
@@ -754,63 +844,77 @@ export class CityMode {
       const holder = new THREE.Group(); holder.add(g); holder.add(beam);
       const y = height(p.x, p.z) + 1.1;
       holder.position.set(p.x, y, p.z);
-      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       holder.visible = !this.found.has(i);
       this.scene.add(holder);
       return { ...p, i, holder, spin: g, y };
     });
   }
 
-  // ------------------------------------------------------------ Verkehr & Leute
+  // ------------------------------------------------------------ Verkehr & Leute (auf dem OSM-Straßennetz)
+  prepGraph(G) {
+    G.adj = G.nodes.map(() => []);
+    G.edges.forEach((e, i) => { e.path = samplePath(e.p); G.adj[e.a].push(i); G.adj[e.b].push(i); });
+    // Randknoten = Ausfahrten (dort verschwinden Autos und tauchen woanders wieder auf)
+    G.exits = G.nodes.map(([x, z], i) => G.adj[i].length === 1 && (Math.abs(x) > 640 || z < -380 || z > 420)).map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+    return G;
+  }
+
   buildTraffic() {
+    this.drive = this.prepGraph(this.data.drive);
+    this.walkG = this.prepGraph(this.data.walk);
     this.vehicles = [];
-    const n = this.quality === 'schnell' ? 10 : 16;
+    const n = this.quality === 'schnell' ? 9 : 14;
     for (let i = 0; i < n; i++) {
       const kind = i === 0 ? 'bus' : i % 6 === 5 ? 'van' : 'car';
       const mesh = V.car(i * 3 + 1, kind);
       this.scene.add(mesh);
-      this.vehicles.push(this.newAgent({ mesh, kind, speed: kind === 'bus' ? 7.5 : range(8.5, 11.5), len: mesh.userData.length, lane: 0.5 }, i));
+      this.vehicles.push(this.newAgent({ mesh, kind, speed: kind === 'bus' ? 7 : range(7.5, 10), len: mesh.userData.length, G: this.drive }, i));
     }
     for (let i = 0; i < (this.quality === 'schnell' ? 3 : 6); i++) {
       const motor = i % 3 === 2;
       const b = V.bike(i, motor);
       this.scene.add(b.root);
-      this.vehicles.push(this.newAgent({ mesh: b.root, seat: b.seat, kind: motor ? 'moto' : 'bike', speed: motor ? 12 : range(4, 5.5), len: 1.8, lane: 0.85 }, 100 + i));
+      this.vehicles.push(this.newAgent({ mesh: b.root, seat: b.seat, kind: motor ? 'moto' : 'bike', speed: motor ? 10 : range(4, 5.5), len: 1.8, G: this.drive }, 100 + i));
     }
     this.walkers = [];
   }
 
   newAgent(a, seed) {
-    const e = (seed * 7) % MAP.EDGES.length;
-    Object.assign(a, { edge: e, dir: seed % 2 ? 1 : -1, s: (seed * 37) % Math.max(10, MAP.EDGES[e].path.total), v: a.speed, yaw: 0, active: true });
+    const G = a.G;
+    // bevorzugt Kanten mit echter Straße (nicht Sackgasse am Rand)
+    let e = (seed * 37) % G.edges.length;
+    for (let k = 0; k < 20 && G.edges[e].path.total < 20; k++) e = (e + 7) % G.edges.length;
+    Object.assign(a, { edge: e, dir: seed % 2 ? 1 : -1, s: (seed * 13) % Math.max(5, G.edges[e].path.total), v: a.speed, yaw: 0, active: true });
     return a;
   }
 
   spawnPeople() {
     const season = this.season;
-    for (const w of this.walkers) this.scene.remove(w.p.root);
+    for (const w of this.walkers) w.p.root.parent?.remove(w.p.root);
     this.walkers = [];
     let seed = 1;
-    const winterOk = (k) => season !== 'winter' || ![0, 3].includes(k % P.PEOPLE_FILES.length); // im Winter keine kurzen Hosen/Kleider
+    const winterOk = (k) => season !== 'winter' || ![0, 4].includes(k % P.PEOPLE_FILES.length); // im Winter keine kurzen Hosen/Kleider
     const person = () => { while (!winterOk(seed)) seed++; return P.makePerson(seed++, season); };
-    const count = this.quality === 'schnell' ? 14 : 24;
+    const count = this.quality === 'schnell' ? 16 : 28;
+    // Fußgänger bevorzugt in der Altstadt starten
+    const town = this.walkG.edges.map((e, i) => i).filter((i) => { const [x, z] = this.walkG.edges[i].p[0]; return Math.hypot(x + 60, z) < 330; });
     for (let i = 0; i < count; i++) {
       const p = person();
       this.scene.add(p.root);
-      const a = this.newAgent({ p, kind: 'walk', speed: range(1.1, 1.6), side: i % 2 ? 1 : -1 }, 300 + i * 13);
+      const a = this.newAgent({ p, kind: 'walk', speed: range(1.1, 1.6), side: i % 2 ? 1 : -1, G: this.walkG }, 300 + i * 13);
+      if (town.length) { a.edge = town[(i * 17) % town.length]; a.s = 0; }
       a.v = a.speed;
       this.walkers.push(a);
     }
     // Leute, die auf den Plätzen stehen und plaudern
-    for (const pl of MAP.PLACES.filter((q) => q.plaza)) for (let k = 0; k < 2; k++) {
+    for (const pl of MAP.PLACES.filter((q) => ['rathausplatz', 'stiftsplatz', 'stadtplatz', 'niedermarkt', 'leopoldihof', 'bahnhof'].includes(q.id))) for (let k = 0; k < 3; k++) {
+      let x = pl.x, z = pl.z;
+      for (let t = 0; t < 20; t++) { const a = rnd() * Math.PI * 2, r = range(3, pl.r * 0.6); x = pl.x + Math.cos(a) * r; z = pl.z + Math.sin(a) * r; if (!this.blocked(x, z, 0.6) && !this.roadAt(x, z, -1)) break; }
       const p = person();
-      const a = rnd() * Math.PI * 2, r = range(6, pl.plaza - 6);
-      const x = pl.x + Math.cos(a) * r, z = pl.z + Math.sin(a) * r;
-      p.root.position.set(x, height(x, z) + 0.12, z); p.root.rotation.y = rnd() * 6;
+      p.root.position.set(x, height(x, z) + 0.15, z); p.root.rotation.y = rnd() * 6;
       this.scene.add(p.root);
       this.walkers.push({ p, kind: 'stand', x, z, v: 0 });
     }
-    // Fahrer auf Rädern und Motorrädern
     for (const v of this.vehicles) if (v.seat) {
       if (v.rider) v.seat.remove(v.rider.root);
       v.rider = person();
@@ -825,70 +929,73 @@ export class CityMode {
   }
 
   agentPos(a, offset) {
-    const e = MAP.EDGES[a.edge], p = e.path.at(a.dir > 0 ? a.s : e.path.total - a.s);
+    const e = a.G.edges[a.edge], p = e.path.at(a.dir > 0 ? a.s : e.path.total - a.s);
     const tx = p.tx * a.dir, tz = p.tz * a.dir;
-    const x = p.x - tz * offset, z = p.z + tx * offset; // rechts fahren
-    return { x, z, tx, tz };
+    return { x: p.x - tz * offset, z: p.z + tx * offset, tx, tz };
   }
 
   nextEdge(a) {
-    const e = MAP.EDGES[a.edge], node = a.dir > 0 ? e.b : e.a;
-    if (MAP.EXITS.includes(node) && a.kind !== 'walk') { // an der Stadtgrenze: woanders neu einfahren
-      const ex = MAP.EXITS[(Math.random() * MAP.EXITS.length) | 0];
-      const opts = this.adj[ex];
-      a.edge = opts[0]; a.dir = MAP.EDGES[a.edge].a === ex ? 1 : -1; a.s = 0;
+    const G = a.G, e = G.edges[a.edge], node = a.dir > 0 ? e.b : e.a;
+    if (G.exits.includes(node) && a.kind !== 'walk' && a.kind !== 'stand') { // an der Stadtgrenze: woanders neu einfahren
+      const ex = G.exits[(Math.random() * G.exits.length) | 0];
+      a.edge = G.adj[ex][0]; a.dir = G.edges[a.edge].a === ex ? 1 : -1; a.s = 0;
       return;
     }
-    let opts = this.adj[node].filter((i) => i !== a.edge);
+    let opts = G.adj[node].filter((i) => i !== a.edge);
+    if (a.kind === 'walk') opts = opts.filter((i) => G.edges[i].t !== 'primary' || Math.random() < 0.3);
     if (!opts.length) opts = [a.edge];
     a.edge = opts[(Math.random() * opts.length) | 0];
-    a.dir = MAP.EDGES[a.edge].a === node ? 1 : -1;
+    a.dir = G.edges[a.edge].a === node ? 1 : -1;
     a.s = 0;
+  }
+
+  laneOf(a) {
+    const e = a.G.edges[a.edge];
+    if (a.kind === 'walk') return e.w >= 5 ? (e.w / 2 - 0.6) * a.side : 0.3 * a.side;
+    if (a.kind === 'bike') return Math.max(0.6, e.w / 2 - 0.9);
+    return e.w >= 6 ? e.w * 0.25 : 0.4;
   }
 
   updateAgents(dt) {
     const pl = this.player, cam = this.camera.position;
     for (const a of this.vehicles) {
       if (!a.active) { a.mesh.visible = false; continue; }
-      const e = MAP.EDGES[a.edge];
-      const lane = a.kind === 'bike' ? e.w / 2 - 0.9 : e.w * 0.25;
+      const e = a.G.edges[a.edge], lane = this.laneOf(a);
       const pos = this.agentPos(a, lane);
-      // Bremsen für Hindernisse vor sich (Spieler, andere Fahrzeuge, Fußgänger auf der Straße)
-      let target = a.speed;
+      let target = a.speed * (e.w < 5 ? 0.6 : 1);
       const check = (ox, oz, dist) => {
         const dx = ox - pos.x, dz = oz - pos.z, ahead = dx * pos.tx + dz * pos.tz, side = Math.abs(-dx * pos.tz + dz * pos.tx);
         if (ahead > 0 && ahead < dist && side < 1.8) target = Math.min(target, Math.max(0, (ahead - a.len / 2 - 2.5) * 1.2));
       };
       check(pl.x, pl.z, 16);
       for (const b of this.vehicles) if (b !== a && b.active && b.mesh.visible) check(b.mesh.position.x, b.mesh.position.z, 14);
+      for (const w of this.walkers) if (w.kind === 'walk' && w.active && w.p.root.visible) check(w.p.root.position.x, w.p.root.position.z, 9);
       a.v = lerp(a.v, target, Math.min(1, dt * (target < a.v ? 4 : 1.2)));
       a.s += a.v * dt;
       if (a.s >= e.path.total) this.nextEdge(a);
-      const q = this.agentPos(a, lane);
-      const y = height(q.x, q.z) + 0.16;
+      const q = this.agentPos(a, this.laneOf(a));
+      const y = height(q.x, q.z) + 0.18;
       a.mesh.position.set(q.x, y, q.z);
       let yaw = Math.atan2(q.tx, q.tz), d = yaw - a.yaw;
       while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       a.yaw += d * Math.min(1, dt * 6);
       a.mesh.rotation.y = a.yaw;
-      // Neigung am Hang
       const ahead = height(q.x + q.tx * 2, q.z + q.tz * 2) - height(q.x - q.tx * 2, q.z - q.tz * 2);
       a.mesh.rotation.x = -Math.atan2(ahead, 4);
       const dist = Math.hypot(q.x - cam.x, q.z - cam.z);
-      a.mesh.visible = dist < 650;
-      if (a.rider && dist < 120) a.rider.pose(dt, 'ride', a.kind === 'moto' ? 0 : a.v / 4.5);
-      // Zusammenstoß mit dem Spieler: anschubsen
-      if (Math.hypot(pl.x - q.x, pl.z - q.z) < (a.kind === 'car' || a.kind === 'bus' || a.kind === 'van' ? 2.2 : 1.2) && pl.bump <= 0 && a.v > 1.5) {
+      a.mesh.visible = dist < 600;
+      if (a.rider) { this.shadowNear(a.rider, dist); if (dist < 120) a.rider.pose(dt, 'ride', a.kind === 'moto' ? 0 : a.v / 4.5); }
+      if (Math.hypot(pl.x - q.x, pl.z - q.z) < (['car', 'bus', 'van'].includes(a.kind) ? 2.2 : 1.2) && pl.bump <= 0 && a.v > 1.5) {
         pl.bump = 1; pl.vy = 5; pl.ground = false;
         pl.pushX = q.tx * 6; pl.pushZ = q.tz * 6;
         audio.play('hurt'); this.say('Hoppla! Vorsicht auf der Straße!', 2);
       }
     }
     for (const a of this.walkers) {
-      if (!a.p.root.visible && a.kind === 'stand') continue;
       const dist = Math.hypot(a.p.root.position.x - cam.x, a.p.root.position.z - cam.z);
       if (a.kind === 'stand') {
-        if (dist < 90) {
+        this.shadowNear(a.p, dist);
+        if (dist < 90 && a.p.root.visible) {
           const dx = pl.x - a.x, dz = pl.z - a.z;
           if (Math.hypot(dx, dz) < 5) a.p.root.rotation.y = lerp(a.p.root.rotation.y, Math.atan2(dx, dz), Math.min(1, dt * 3));
           a.p.pose(dt, 'idle');
@@ -896,47 +1003,49 @@ export class CityMode {
         continue;
       }
       if (!a.active) { a.p.root.visible = false; continue; }
-      const e = MAP.EDGES[a.edge];
-      // stehen bleiben, wenn der Spieler im Weg ist oder bellt
-      const pos0 = this.agentPos(a, (e.w / 2 + 1.6) * a.side);
+      const pos0 = this.agentPos(a, this.laneOf(a));
       const dpx = pl.x - pos0.x, dpz = pl.z - pos0.z, close = Math.hypot(dpx, dpz);
       a.wait = Math.max(0, (a.wait || 0) - dt);
       const blocked = close < 1.6 && dpx * pos0.tx + dpz * pos0.tz > 0;
       const v = blocked || a.wait > 0 ? 0 : a.speed;
       a.s += v * dt;
-      if (a.s >= e.path.total) { this.nextEdge(a); if (MAP.EXITS.includes(a.dir > 0 ? MAP.EDGES[a.edge].a : MAP.EDGES[a.edge].b)) { /* weiter */ } }
-      const q = this.agentPos(a, (MAP.EDGES[a.edge].w / 2 + 1.6) * a.side);
-      a.p.root.position.set(q.x, height(q.x, q.z) + 0.1, q.z);
+      if (a.s >= a.G.edges[a.edge].path.total) this.nextEdge(a);
+      const q = this.agentPos(a, this.laneOf(a));
+      a.p.root.position.set(q.x, height(q.x, q.z) + 0.15, q.z);
       const look = a.wait > 0 ? Math.atan2(dpx, dpz) : Math.atan2(q.tx, q.tz);
       let d = look - a.p.root.rotation.y;
       while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       a.p.root.rotation.y += d * Math.min(1, dt * 5);
       a.p.root.visible = dist < 220;
+      this.shadowNear(a.p, dist);
       if (dist < 90) a.p.pose(dt, v > 0 ? 'walk' : 'idle', v / 1.35);
-      // Endknoten an der Stadtgrenze: umdrehen
-      const node = a.dir > 0 ? MAP.EDGES[a.edge].b : MAP.EDGES[a.edge].a;
-      if (MAP.EXITS.includes(node) && MAP.EDGES[a.edge].path.total - a.s < 3) { a.dir = -a.dir; a.s = 3; }
     }
   }
 
+  shadowNear(person, dist) {
+    const on = dist < 45;
+    if (person.shadowOn === on) return;
+    person.shadowOn = on;
+    person.root.traverse((o) => { if (o.isMesh) o.castShadow = on; });
+  }
+
   updateTrain(dt) {
-    const t = this.trainState;
+    const t = this.trainState, P0 = this.trainPath;
+    if (!P0) { this.train.visible = false; return; }
     if (t.wait > 0) { t.wait -= dt; this.train.visible = false; return; }
     this.train.visible = true;
-    // Halt am Bahnhof
-    const station = -140;
-    let v = 24;
-    const toSt = (station - t.x) * t.dir;
-    if (!t.stopped && toSt > 0 && toSt < 160) v = Math.max(1.5, toSt * 0.2);
-    if (!t.stopped && toSt <= 2 && toSt > -5) { t.stopped = 14; }
+    let v = 22;
+    const toSt = this.stationS != null ? (this.stationS - t.s) * t.dir : -1;
+    if (!t.stopped && toSt > 0 && toSt < 150) v = Math.max(1.5, toSt * 0.2);
+    if (!t.stopped && toSt <= 2 && toSt > -5) t.stopped = 14;
     if (t.stopped > 0) { t.stopped -= dt; v = 0; if (t.stopped <= 0) t.stopped = -1; }
-    if (t.stopped === -1 && Math.abs(station - t.x) > 300) t.stopped = 0;
-    t.v = lerp(t.v || 24, v, Math.min(1, dt * 1.5));
-    t.x += t.v * t.dir * dt;
-    const z = MAP.railZ(t.x);
-    this.train.position.set(t.x, height(t.x, z) + 0.45, z);
-    this.train.rotation.y = -Math.atan(MAP.RAIL.slope) + (t.dir < 0 ? Math.PI : 0);
-    if (Math.abs(t.x) > 1650) { t.dir = -t.dir; t.wait = 50 + Math.random() * 40; t.stopped = 0; }
+    t.v = lerp(t.v ?? 22, v, Math.min(1, dt * 1.5));
+    t.s += t.v * t.dir * dt;
+    // Zuglänge ~106 m: Lok vorne, Fahrzeug folgt dem Gleis grob (Ausrichtung am Lokpunkt)
+    const q = P0.at(t.s);
+    this.train.position.set(q.x, height(q.x, q.z) + 0.45, q.z);
+    this.train.rotation.y = Math.atan2(-q.tz * t.dir, q.tx * t.dir);
+    if (t.s > P0.total + 120 || t.s < -120) { t.dir = -t.dir; t.wait = 45 + Math.random() * 40; t.stopped = 0; t.s = t.dir > 0 ? -110 : P0.total + 110; }
   }
 
   buildSnow() {
@@ -969,12 +1078,13 @@ export class CityMode {
     if (season !== this.season || force) {
       this.season = season;
       this.colorTerrain(season);
-      this.colorRoofs(season);
+      this.bld.setSeason(season);
       this.colorTrees(season);
-      this.vineMat.color.setHex(season === 'winter' ? 0x8a7a68 : season === 'herbst' ? 0xb99a3a : 0x5f8f3a);
-      this.roadMat.color.setHex(season === 'winter' ? 0xd2d6da : 0xffffff);
-      this.walkMat.color.setHex(season === 'winter' ? 0xf0f3f5 : 0xffffff);
-      this.plazaMat.color.setHex(season === 'winter' ? 0xf2f5f7 : 0xffffff);
+      const w = season === 'winter';
+      this.roadMats.main.color.setHex(w ? 0xd2d6da : 0xffffff); this.roadMats.minor.color.setHex(w ? 0xd8dcdf : 0xffffff);
+      this.roadMats.walk.color.setHex(w ? 0xf0f3f5 : 0xffffff); this.roadMats.curb.color.setHex(w ? 0xf0f3f5 : 0xffffff);
+      this.roadMats.path.color.setHex(w ? 0xf2f4f6 : 0xb8a588);
+      this.areaMats.paving.color.setHex(w ? 0xf2f5f7 : 0xffffff); this.areaMats.pitch.color.setHex(w ? 0xeef3f6 : 0x5f9a4a);
       if (P.peopleReady() && !force) this.spawnPeople();
     }
     this.snowing = season === 'winter';
@@ -1008,8 +1118,8 @@ export class CityMode {
     const lampsOn = smooth(-0.02, -0.1, e) > 0 ? smooth(0.02, -0.08, e) : 0;
     this.lampsOn = lampsOn;
     this.lampHeadMat.emissiveIntensity = lampsOn * 2.5;
-    this.poolMat.opacity = lampsOn * 0.55;
-    for (const m of this.houseMats) m.emissiveIntensity = lampsOn * 1.1;
+    this.glowMat.opacity = lampsOn * 0.55;
+    for (const m of this.bld.lightMats) m.emissiveIntensity = lampsOn * 1.1;
     V.LIGHTS.emissiveIntensity = 0.2 + lampsOn * 2.2;
     this.applyPopulation();
   }
@@ -1120,9 +1230,9 @@ export class CityMode {
     // Bewegung mit Kollision (x und z getrennt → an Wänden entlanggleiten)
     const r = 0.35;
     const tryMove = (nx, nz) => {
-      if (nx < MAP.BOUNDS.minX || nx > MAP.BOUNDS.maxX || nz > MAP.BOUNDS.maxZ) return false;
-      if (nz < MAP.DONAU_Z + 12 && height(nx, nz) < -0.25) { if (!this.deepMsg) { this.say('Zu tief! Die Donau ist nur zum Anschauen.', 2); this.deepMsg = 3; } return false; }
-      if (this.blocked(nx, nz, r)) return false;
+      if (nx < MAP.BOUNDS.minX || nx > MAP.BOUNDS.maxX || nz < MAP.BOUNDS.minZ || nz > MAP.BOUNDS.maxZ) { if (!this.deepMsg) { this.say('Hier endet unser Stadtplan – kehr um!', 2); this.deepMsg = 3; } return false; }
+      if (this.blocked(nx, nz, r, pl.y + 0.5)) return false;
+      if (this.waterAreas.some((a) => a.k === 'water' && B.inPoly(nx, nz, a.p))) return false;
       const step = height(nx, nz) - pl.y;
       if (step > 1.2 && pl.ground) return false;
       return true;
@@ -1133,10 +1243,11 @@ export class CityMode {
     if (tryMove(pl.x, nz)) pl.z = nz;
     // Höhe & Springen
     const g = height(pl.x, pl.z);
-    const water = MAP.distToPolyline(pl.x, pl.z, MAP.CREEK) < 2.4;
+    const water = MAP.creekDist(pl.x, pl.z) < 2.2 && !this.roadAt(pl.x, pl.z, 0);
     if (water && !pl.inWater && pl.ground) audio.play('splash', 0.6);
     pl.inWater = water;
-    const floor = this.onPlaza(pl.x, pl.z) ? g + 0.14 : this.onRoad(pl.x, pl.z) ? g + 0.16 : g;
+    const rd = this.roadAt(pl.x, pl.z, 0);
+    const floor = rd ? (rd.bridge ? Math.max(g, this.bridgeY(rd, pl.x, pl.z)) : g + 0.18) : g;
     pl.vy -= 20 * dt; pl.y += pl.vy * dt;
     if (pl.y <= floor) { if (!pl.ground && pl.vy < -4) audio.play('step', 0.5); pl.y = floor; pl.vy = 0; pl.ground = true; }
     else if (pl.y > floor + 0.25) pl.ground = false;
@@ -1189,14 +1300,18 @@ export class CityMode {
     }
   }
 
-  onRoad(x, z) { for (const e of MAP.EDGES) if (MAP.distToPolyline(x, z, e.path.pts) < e.w / 2 + 0.2) return true; return false; }
-  onPlaza(x, z) { for (const p of MAP.PLACES) if (p.plaza && Math.hypot(x - p.x, z - p.z) < p.plaza) return true; return false; }
+  bridgeY(rd, x, z) {
+    const a = rd.p[0], b = rd.p[rd.p.length - 1];
+    const ha = height(a[0], a[1]), hb = height(b[0], b[1]), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / (L * L)));
+    return ha + (hb - ha) * t + 0.25;
+  }
 
   checkPlaces() {
     const pl = this.player;
     let here = null;
     for (const p of MAP.PLACES) if (Math.hypot(pl.x - p.x, pl.z - p.z) < p.r) { here = p; break; }
-    if (!here && pl.z < -400) here = MAP.PLACES.find((p) => p.id === 'donau');
+    if (!here && MAP.creekDist(pl.x, pl.z) < 8) here = { id: 'kierlingbach', name: 'Kierlingbach', r: 8 };
     if (here?.id !== this.place?.id) {
       this.place = here;
       if (here) {
@@ -1205,9 +1320,8 @@ export class CityMode {
       }
     }
     // Straßenname, wenn man auf einer Straße steht
-    let street = null;
-    for (const e of MAP.EDGES) if (MAP.distToPolyline(pl.x, pl.z, e.path.pts) < e.w / 2 + 3) { street = e.name; break; }
-    this.street = street;
+    const rd = this.roadAt(pl.x, pl.z, 3);
+    this.street = rd?.name || null;
   }
 
   updateWorld(dt) {
@@ -1263,20 +1377,23 @@ export class CityMode {
   say(text, dur = 3) { this.messages.push({ text, t: dur, max: dur }); if (this.messages.length > 3) this.messages.shift(); }
 
   buildMinimap() {
-    const S = 0.25; // Pixel pro Meter
-    const W = Math.round((MAP.BOUNDS.maxX - MAP.BOUNDS.minX) * S), H = Math.round((MAP.BOUNDS.maxZ - MAP.BOUNDS.minZ + 200) * S);
+    const S = 0.3, X0 = -760, Z0 = -500, W = Math.round(1520 * S), H = Math.round(1020 * S);
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
-    const X = (x) => (x - MAP.BOUNDS.minX) * S, Z = (z) => (z - MAP.BOUNDS.minZ + 200) * S;
-    g.fillStyle = '#8fbf6a'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#5d8f4a'; g.fillRect(0, Z(380), W, H);
-    g.fillStyle = '#5e9fc4'; g.fillRect(0, Z(-700), W, Z(MAP.DONAU_Z) - Z(-700));
-    g.strokeStyle = '#5e9fc4'; g.lineWidth = 2.5; g.beginPath(); MAP.CREEK.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke();
-    g.strokeStyle = '#6b6b6b'; g.setLineDash([3, 3]); g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(-1400), Z(MAP.railZ(-1400))); g.lineTo(X(1600), Z(MAP.railZ(1600))); g.stroke(); g.setLineDash([]);
-    for (const e of MAP.EDGES) { g.strokeStyle = '#ffffff'; g.lineWidth = Math.max(2, e.w * S * 1.6); g.lineCap = 'round'; g.beginPath(); MAP.edgePoints(e).forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke(); }
-    g.fillStyle = '#ece4d2'; for (const p of MAP.PLACES) if (p.plaza) { g.beginPath(); g.arc(X(p.x), Z(p.z), p.plaza * S, 0, 7); g.fill(); }
-    g.fillStyle = '#d9a35b'; g.save(); g.translate(X(255), Z(-15)); g.rotate(0.55); g.fillRect(-26 * 0.6, -6, 52 * 0.6, 12); g.restore();
-    g.fillStyle = 'rgba(160,120,90,0.65)'; for (const h of this.houses) g.fillRect(X(h.x) - 1.3, Z(h.z) - 1.3, 2.6, 2.6);
+    const X = (x) => (x - X0) * S, Z = (z) => (z - Z0) * S;
+    const poly = (p, fill) => { g.fillStyle = fill; g.beginPath(); p.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.closePath(); g.fill(); };
+    g.fillStyle = '#a9c98f'; g.fillRect(0, 0, W, H);
+    for (const a of this.data.areas) { const col = { park: '#8fbf6a', forest: '#6c9f55', water: '#5e9fc4', pool: '#5e9fc4', pitch: '#7fb56a', paving: '#e4ddd0', parking: '#c9c6c0' }[a.k]; if (col) poly(a.p, col); }
+    if (this.data.creek?.length) { g.strokeStyle = '#5e9fc4'; g.lineWidth = 2.5; g.beginPath(); this.data.creek.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke(); }
+    g.strokeStyle = '#6b6b6b'; g.setLineDash([3, 3]); g.lineWidth = 1.5;
+    for (const r of this.data.rails) { g.beginPath(); r.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke(); }
+    g.setLineDash([]); g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const rd of this.roadList) {
+      const big = ['primary', 'tertiary', 'secondary'].includes(rd.t), small = ['footway', 'path', 'steps', 'track', 'cycleway'].includes(rd.t);
+      g.strokeStyle = big ? '#fff3c4' : small ? 'rgba(255,255,255,0.55)' : '#ffffff'; g.lineWidth = Math.max(small ? 1 : 2, rd.w * S * 1.3);
+      g.beginPath(); rd.p.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke();
+    }
+    for (const b of this.data.buildings) poly(b.p, b.k === 'monastery' || (b.name || '').includes('Stift') ? '#d9a35b' : 'rgba(150,110,85,0.85)');
     this.mini = { c, X, Z, S };
   }
 
@@ -1296,7 +1413,7 @@ export class CityMode {
     pill(66, 14, 230, 40);
     g.fillStyle = '#ffd23f'; g.font = F(20); g.textBaseline = 'middle'; g.textAlign = 'left';
     g.fillText(`🐾 ${this.found.size}/${this.paws.length}`, 80, 35);
-    g.fillStyle = '#ffffff'; g.fillText(`📍 ${this.visited.size}/${MAP.PLACES.length} Orte`, 170, 35);
+    g.fillStyle = '#ffffff'; g.fillText(`📍 ${this.visited.size}/${MAP.PLACES.length + 1} Orte`, 170, 35);
     // Ort / Straße
     const label = this.place ? this.place.name : this.street;
     if (label) { g.font = F(17, 700); const tw = g.measureText(label).width; pill(66, 60, tw + 28, 30, 'rgba(31,95,168,0.85)'); g.fillStyle = '#fff'; g.fillText(label, 80, 76); }
@@ -1357,7 +1474,7 @@ export class CityMode {
   save() {
     const pl = this.player;
     if (!pl) return;
-    this.opts.onSave?.({ x: Math.round(pl.x * 10) / 10, z: Math.round(pl.z * 10) / 10, face: pl.face, camYaw: this.camYaw, paws: [...this.found], places: [...this.visited], timeMode: this.timeMode, seasonMode: this.seasonMode, savedAt: Date.now() });
+    this.opts.onSave?.({ x: Math.round(pl.x * 10) / 10, z: Math.round(pl.z * 10) / 10, face: pl.face, camYaw: this.camYaw, paws: [...this.found], places: [...this.visited], timeMode: this.timeMode, seasonMode: this.seasonMode, mapV: MAP.MAP_VERSION, savedAt: Date.now() });
   }
 
   destroy() {

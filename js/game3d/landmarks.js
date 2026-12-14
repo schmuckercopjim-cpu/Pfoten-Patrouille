@@ -53,7 +53,7 @@ function crown(r, archducal = false) {
   return g;
 }
 
-function dome(r, h, crownType) {
+export function dome(r, h, crownType) {
   const g = new THREE.Group();
   g.add(mesh(new THREE.CylinderGeometry(r * 0.95, r * 1.0, h * 0.5, 20), std({ map: tex.facade('#efe3c7', 6, 1) }), 0, h * 0.25, 0));
   g.add(mesh(new THREE.SphereGeometry(r, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), COPPER(), 0, h * 0.5, 0));

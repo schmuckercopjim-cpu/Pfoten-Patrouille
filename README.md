@@ -123,3 +123,10 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - **Aufgabe:** 12 goldene Pfotenmarken finden; der Fortschritt wird pro Spieler gespeichert.
 - **Helden neu:** Bello, Mieze und Piep gehen jetzt aufrecht – als Tiere mit Fell, Pfoten und Schwanz, in Patrouillen-Westen.
 - Steuerung: links ziehen = laufen (weit ziehen = rennen), rechts wischen = umschauen, grün = springen, orange = bellen/miauen/piepsen.
+
+## Neu in 2.3 – echter Stadtplan
+- „Stadt erkunden“ verwendet jetzt **OpenStreetMap-Daten** des Ausschnitts rund um Stift und Rathausplatz (ca. 1,25 × 0,7 km): alle Straßen, Gassen, Stiegen, Plätze, 647 Gebäude-Grundrisse mit Stockwerken und Dachformen, Parks, Mauern, Zäune, Bahnstrecke, Kierlingbach, Säulen und Brunnen an ihren echten Orten.
+- Fassaden: maßstäbliche Fensterachsen (Altstadt mit Faschen und Gesimsen, moderne Häuser, Kirchenfenster), nachts beleuchtete Fenster.
+- Stiftskirche mit ihren Türmen laut OSM-Höhenangaben; Kuppel mit Kaiserkrone am Kaisertrakt.
+- Das Gelände (Stiftsterrasse, Abhang zur Unterstadt) ist nachmodelliert, da OSM keine Höhen enthält.
+- Daten neu erzeugen: `python3 tools/osm_to_city.py tools/klosterneuburg.osm assets/city/klosterneuburg.json`

@@ -5,7 +5,7 @@ import * as A from './art.js';
 import * as audio from './audio.js';
 import * as store from './storage.js';
 import { Intro } from './intro.js';
-import { CityMode } from './city/city.js';
+import { CityMode, loadCityData } from './city/city.js';
 import { Game3D } from './game3d/game3d.js';
 import * as M from './assets3d.js';
 
@@ -140,7 +140,7 @@ function showMenu() {
     ${r ? `<button class="btn green big resume-btn pulse" data-a="start">▶ WEITERSPIELEN<small>📍 ${esc(LEVELS[r.levelId].place || LEVELS[r.levelId].title)}${r.savedAt ? ' · ' + ago(r.savedAt) : ''}</small></button>` : ''}
     <h1 class="title wobble">DIE PFOTEN-PATROUILLE</h1>
     <p class="subtitle">Das große 3D-Abenteuer in Klosterneuburg</p>
-    <button class="btn city-btn big" data-a="city">🏙️ STADT ERKUNDEN<small>Klosterneuburg frei in 3D – ${d.city ? `🐾 ${(d.city.paws || []).length}/12 Pfotenmarken` : 'neu!'}</small></button>
+    <button class="btn city-btn big" data-a="city">🏙️ STADT ERKUNDEN<small>Klosterneuburg frei in 3D – ${d.city?.mapV === 2 ? `🐾 ${(d.city.paws || []).length}/12 Pfotenmarken` : 'jetzt nach echtem Stadtplan!'}</small></button>
     <div class="menu-grid">
       <button class="btn green" data-a="start">SPIEL STARTEN</button>
       <button class="btn orange" data-a="adventure">ABENTEUER</button>
@@ -381,15 +381,22 @@ async function startGame(id, resume = false) {
 }
 
 // ------------------------------------------------------------ Stadt erkunden (freie 3D-Welt)
-function startCity() {
+async function startCity() {
   stopGame();
+  const load = $('#loading');
+  load.hidden = false; load.querySelector('.bar i').style.width = '30%';
+  load.querySelector('p').textContent = 'Klosterneuburg wird aufgebaut …';
+  const data = await loadCityData();
+  load.querySelector('.bar i').style.width = '80%';
+  await new Promise((r) => setTimeout(r, 30));
   show('game');
   const d = store.get();
   game = new CityMode($('#game-canvas'), {
-    hero: d.selectedHero, quality: d.settings.quality, save: d.city || null,
+    data, hero: d.selectedHero, quality: d.settings.quality, save: d.city || null,
     onSave: (c) => store.update((x) => { x.city = c; }),
     onPause: () => showCityPause(),
   });
+  load.hidden = true;
   game.start();
   audio.playMusic('level_a');
 }
