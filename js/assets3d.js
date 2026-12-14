@@ -3,15 +3,14 @@ import * as THREE from './three/three.module.js';
 import { GLTFLoader } from './three/GLTFLoader.js';
 import { MeshoptDecoder } from './three/meshopt_decoder.module.js';
 import { clone as skeletonClone } from './three/SkeletonUtils.js';
+import { isProcHero, heroInstance } from './heroes3d.js';
 
 /**
  * height = Zielhöhe in Spieleinheiten (1 Kachel = 48), turn = Drehung, damit das Modell nach +x schaut.
  * anims: Spielzustand → Clip-Name (Endung genügt).
  */
 export const MODELS = {
-  bello: { file: 'bello', height: 70, turn: Math.PI / 2, anims: { idle: 'Idle', run: 'Gallop', walk: 'Walk', jump: 'Gallop_Jump', fall: 'Gallop_Jump', attack: 'Attack', hurt: 'Idle_HitReact_Left', cheer: 'Jump_ToIdle', climb: 'Walk', slide: 'Gallop', glide: 'Gallop_Jump' } },
-  mieze: { file: 'mieze', height: 58, tint: 0xffa860, turn: Math.PI / 2, anims: { idle: 'Idle', run: 'Run', walk: 'Walk', jump: 'Jump_Loop', fall: 'Jump_Loop', attack: 'Headbutt', hurt: 'Jump_Start', cheer: 'Idle_Eating', climb: 'Walk', slide: 'Run', glide: 'Jump_Loop' } },
-  piep: { file: 'piep', height: 34, turn: Math.PI / 2, anims: { idle: 'Rat_Idle', run: 'Rat_Run', walk: 'Rat_Walk', jump: 'Rat_Jump', fall: 'Rat_Jump', attack: 'Rat_Attack', hurt: 'Rat_Death', cheer: 'Rat_Jump', climb: 'Rat_Walk', slide: 'Rat_Run', glide: 'Rat_Jump' } },
+  // bello, mieze, piep: aufrecht gehende Tiere aus Formen → js/heroes3d.js
   walker: { file: 'walker', height: 34, turn: Math.PI / 2, anims: { idle: 'Spider_Idle', move: 'Spider_Walk', attack: 'Spider_Attack', death: 'Spider_Death' } },
   jumper: { file: 'jumper', height: 40, turn: Math.PI / 2, anims: { idle: 'Frog_Idle', move: 'Frog_Jump', attack: 'Frog_Attack', death: 'Frog_Death' } },
   flyer: { file: 'flyer', height: 44, turn: Math.PI / 2, anims: { idle: 'Wasp_Flying', move: 'Wasp_Flying', attack: 'Wasp_Attack', death: 'Wasp_Death' } },
@@ -36,7 +35,7 @@ loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();   // name → { scene, clips, scale, offsetY }
 const loading = new Set();
 
-export const loaded = (name) => cache.has(name);
+export const loaded = (name) => isProcHero(name) || cache.has(name);
 
 function loadOne(name) {
   const def = MODELS[name];
@@ -64,7 +63,7 @@ function loadOne(name) {
 
 /** Lädt eine Liste von Modellen; onProgress(0..1). */
 export async function preload(names, onProgress) {
-  const todo = names.filter((n) => !cache.has(n));
+  const todo = names.filter((n) => !cache.has(n) && !isProcHero(n));
   let done = 0;
   await Promise.all(todo.map((n) => loadOne(n).then(() => { done++; onProgress?.(done / todo.length); })));
   onProgress?.(1);
@@ -75,6 +74,7 @@ export async function preload(names, onProgress) {
  * Rückgabe: { root (zum Platzieren), mixer, play(state), update(dt) }
  */
 export function instance(name, opts = {}) {
+  if (isProcHero(name)) return heroInstance(name, opts);
   const c = cache.get(name);
   const def = MODELS[name];
   const root = new THREE.Group();
@@ -147,14 +147,15 @@ function portraitRenderer() {
  * w/h in Punkten wie bei art.js.
  */
 export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h = 118, yaw = 0.55) {
-  const key = `${name}_${anim}_${frame}_${w}x${h}`;
+  const key = `${name}_${anim}_${frame}_${w}x${h}_${yaw}`;
   if (portraitCache.has(key)) return portraitCache.get(key);
   const c = cache.get(name);
-  if (!c) { if (MODELS[name] && !loading.has(name)) { loading.add(name); loadOne(name); } return null; }
+  if (!c && !isProcHero(name)) { if (MODELS[name] && !loading.has(name)) { loading.add(name); loadOne(name); } return null; }
   const { renderer, scene, camera } = portraitRenderer();
   const inst = instance(name);
   inst.root.rotation.y = -yaw;
   scene.add(inst.root);
+  if (inst.proc) inst.setTime(anim, frame / Math.max(1, frames));
   if (inst.mixer) {
     inst.play(anim, { fade: 0 });
     const a = inst.mixer._actions[0];

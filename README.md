@@ -114,3 +114,12 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - **Schauplätze in Klosterneuburg:** Stadtplatz & Niedermarkt, Rathausplatz, Happyland in der Au, Kierling & Kierlingbach, Leopoldsberg – der Ort wird beim Levelstart angezeigt.
 - **Freischaltung:** Mieze ab 5 Sternen, Piep ab 9 Sternen plus 1 geheimer Pfotenmarke.
 - **Schnellerer Start:** Nur die drei Helden werden vorab geladen, der Rest im Hintergrund.
+
+## Neu in 2.2 – Stadt erkunden
+- **Freies 3D-Klosterneuburg** (Menü → „Stadt erkunden“): Stadtplatz mit Pestsäule, Niedermarkt, Rathausplatz mit Rathaus, Stift Klosterneuburg, Bahnhof Klosterneuburg-Kierling, Happyland, Kierling mit Sebastianisäule, Kierlingbach, Donauufer, Weinberge; Straßenschilder (Wiener Straße, Kierlinger Straße, Hundskehle …). Der Stadtplan ist nach Augenmaß nachgebaut, nicht vermessen.
+- **Leben in der Stadt:** Fußgänger, Radfahrer, Motorräder, Autos, ein Bus, ein Regionalzug mit Halt am Bahnhof und ein Schiff auf der Donau. Autos bremsen für die Figur.
+- **Echte Tageszeit:** Sonnenstand nach der Uhr des iPads; abends und nachts brennen Straßenlaternen, Fenster und Autoscheinwerfer.
+- **Jahreszeiten:** Im Winter liegt Schnee, es schneit, und die Leute tragen dunkle Mäntel, Mützen und Schals; im Herbst färben sich die Blätter. Uhrzeit und Jahreszeit lassen sich rechts oben antippen und umschalten.
+- **Aufgabe:** 12 goldene Pfotenmarken finden; der Fortschritt wird pro Spieler gespeichert.
+- **Helden neu:** Bello, Mieze und Piep gehen jetzt aufrecht – als Tiere mit Fell, Pfoten und Schwanz, in Patrouillen-Westen.
+- Steuerung: links ziehen = laufen (weit ziehen = rennen), rechts wischen = umschauen, grün = springen, orange = bellen/miauen/piepsen.

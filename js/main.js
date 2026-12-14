@@ -5,6 +5,7 @@ import * as A from './art.js';
 import * as audio from './audio.js';
 import * as store from './storage.js';
 import { Intro } from './intro.js';
+import { CityMode } from './city/city.js';
 import { Game3D } from './game3d/game3d.js';
 import * as M from './assets3d.js';
 
@@ -139,6 +140,7 @@ function showMenu() {
     ${r ? `<button class="btn green big resume-btn pulse" data-a="start">▶ WEITERSPIELEN<small>📍 ${esc(LEVELS[r.levelId].place || LEVELS[r.levelId].title)}${r.savedAt ? ' · ' + ago(r.savedAt) : ''}</small></button>` : ''}
     <h1 class="title wobble">DIE PFOTEN-PATROUILLE</h1>
     <p class="subtitle">Das große 3D-Abenteuer in Klosterneuburg</p>
+    <button class="btn city-btn big" data-a="city">🏙️ STADT ERKUNDEN<small>Klosterneuburg frei in 3D – ${d.city ? `🐾 ${(d.city.paws || []).length}/12 Pfotenmarken` : 'neu!'}</small></button>
     <div class="menu-grid">
       <button class="btn green" data-a="start">SPIEL STARTEN</button>
       <button class="btn orange" data-a="adventure">ABENTEUER</button>
@@ -378,6 +380,29 @@ async function startGame(id, resume = false) {
   game.start();
 }
 
+// ------------------------------------------------------------ Stadt erkunden (freie 3D-Welt)
+function startCity() {
+  stopGame();
+  show('game');
+  const d = store.get();
+  game = new CityMode($('#game-canvas'), {
+    hero: d.selectedHero, quality: d.settings.quality, save: d.city || null,
+    onSave: (c) => store.update((x) => { x.city = c; }),
+    onPause: () => showCityPause(),
+  });
+  game.start();
+  audio.playMusic('level_a');
+}
+
+function showCityPause() {
+  const p = $('#pause');
+  p.innerHTML = `<div class="panel-box pause-box"><h1 class="title">PAUSE</h1><p>Stadt erkunden · Klosterneuburg</p>
+    <button class="btn green" data-c="resume">WEITER</button>
+    <button class="btn purple" data-c="heroes">FIGUR WECHSELN</button>
+    <button class="btn blue" data-c="menu">HAUPTMENÜ</button></div>`;
+  p.hidden = false;
+}
+
 function stopGame() {
   if (game) { game.destroy(); game = null; }
   $('#pause').hidden = true;
@@ -394,6 +419,14 @@ function showPause() {
 }
 
 $('#pause').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-c]')?.dataset.c;
+  if (c && game) {
+    audio.play('click');
+    if (c === 'resume') { $('#pause').hidden = true; game.resume(); }
+    else if (c === 'heroes') { stopGame(); showHeroes(); }
+    else { stopGame(); showMenu(); }
+    return;
+  }
   const a = e.target.closest('[data-p]')?.dataset.p;
   if (!a || !game) return;
   audio.play('click');
@@ -497,6 +530,7 @@ document.addEventListener('click', async (e) => {
   if (!a && t.dataset.book != null) { showAdventure(+t.dataset.book); return; }
   switch (a) {
     case 'start': continueGame(); break;
+    case 'city': startCity(); break;
     case 'adventure': showAdventure(); break;
     case 'book': showAdventure(+t.dataset.book); break;
     case 'levels': showLevels(); break;
@@ -581,7 +615,7 @@ async function boot() {
   const bar = splash.querySelector('.bar i');
   try {
     // Schnellstart: nur die drei Figuren vorab, Gegner im Hintergrund, Bosse erst bei Bedarf
-    await M.preload(['bello', 'mieze', 'piep'], (f) => { if (bar) bar.style.width = `${Math.round(f * 100)}%`; });
+    if (bar) bar.style.width = '100%';
     setTimeout(() => M.preload(['walker', 'jumper', 'flyer', 'shooter', 'brummbaron']), 300);
     const ENEMY_ANIM = { walker: 'move', jumper: 'move', flyer: 'move', shooter: 'idle' };
     A.setProviders({
@@ -598,5 +632,5 @@ async function boot() {
   }, 150);
 }
 
-window.__pfoten = { store, LEVELS, startGame: (id, r) => startGame(id, r), get game() { return game; } };
+window.__pfoten = { store, LEVELS, startGame: (id, r) => startGame(id, r), startCity: () => startCity(), get game() { return game; } };
 boot();

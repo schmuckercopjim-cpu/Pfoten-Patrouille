@@ -27,3 +27,7 @@ Quellen der Modelle: https://quaternius.com (bezogen über die CC0-Spiegel auf G
 Klosterneuburg-Wahrzeichen (Stift mit Kaiserkrone und Erzherzogshut, Stiftskirche, Leopoldsberg,
 Kahlenberg-Mast, Donau, Weingärten), Texturen, Comic-Grafik, Texte, Musik und Geräusche sind eigens für
 dieses Spiel erstellt. Die Wahrzeichen sind vereinfacht nachgebaut, nicht maßstabsgetreu.
+
+## Stadtbevölkerung
+- Quaternius – Modular Characters (Männer/Frauen, CC0), über https://github.com/trebeljahr/quaternius-showcase → `assets/models/people/`
+- Häuser, Bäume, Fahrzeuge, Zug, Helden und Gelände der Stadt sind im Code aus einfachen Formen gebaut.

@@ -6,12 +6,12 @@
 //
 // WICHTIG bei jeder Änderung am Spiel: VERSION erhöhen (gleich wie in js/config.js)
 // und neue Dateien unten in FILES eintragen.
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const CACHE = 'pfoten-patrouille-3d-' + VERSION;
 const SFX = ['jump', 'jump2', 'coin', 'star', 'key', 'door', 'stomp', 'hit', 'hurt', 'bark', 'meow', 'squeak', 'sniff', 'click',
   'checkpoint', 'splash', 'boing', 'boss_hit', 'boss_roar', 'shoot', 'step', 'decoy', 'whoosh', 'page', 'thunder', 'secret', 'fanfare', 'pop'];
 const MUSIC = ['menu', 'intro', 'level_a', 'level_b', 'boss', 'sieg'];
-const MODELS = ["2story_mat.glb", "2story_sign_mat.glb", "3story_balcony_mat.glb", "3story_slim_mat.glb", "bello.glb", "bench_1.glb", "bomb.glb", "bouncer.glb", "brummbaron.glb", "bush_1.glb", "cannonball.glb", "cloud_1.glb", "cloud_2.glb", "coin.glb", "commontree_1.glb", "commontree_2.glb", "commontree_3.glb", "cube_crate.glb", "flyer.glb", "gem_pink.glb", "goal_flag.glb", "house_1.glb", "house_2.glb", "house_3.glb", "house_4.glb", "inn.glb", "jumper.glb", "key.glb", "marketstand_1.glb", "mieze.glb", "piep.glb", "roborumpel.glb", "robot.glb", "rock_1.glb", "shooter.glb", "star.glb", "streetlight.glb", "walker.glb", "well.glb"];
+const MODELS = ["2story_mat.glb", "2story_sign_mat.glb", "3story_balcony_mat.glb", "3story_slim_mat.glb", "bench_1.glb", "bomb.glb", "bouncer.glb", "brummbaron.glb", "bush_1.glb", "cannonball.glb", "cloud_1.glb", "cloud_2.glb", "coin.glb", "commontree_1.glb", "commontree_2.glb", "commontree_3.glb", "cube_crate.glb", "flyer.glb", "gem_pink.glb", "goal_flag.glb", "house_1.glb", "house_2.glb", "house_3.glb", "house_4.glb", "inn.glb", "jumper.glb", "key.glb", "marketstand_1.glb", "roborumpel.glb", "robot.glb", "rock_1.glb", "shooter.glb", "star.glb", "streetlight.glb", "walker.glb", "well.glb"];
 const FILES = [
   './',
   'index.html',
@@ -32,6 +32,11 @@ const FILES = [
   'js/game3d/world3d.js',
   'js/game3d/landmarks.js',
   'js/game3d/textures.js',
+  'js/heroes3d.js',
+  'js/city/city.js',
+  'js/city/map.js',
+  'js/city/people.js',
+  'js/city/vehicles.js',
   'js/three/three.module.js',
   'js/three/three.core.js',
   'js/three/GLTFLoader.js',
@@ -39,6 +44,7 @@ const FILES = [
   'js/three/BufferGeometryUtils.js',
   'js/three/meshopt_decoder.module.js',
   ...MODELS.map((m) => `assets/models/${m}`),
+  ...['man1', 'man2', 'man3', 'woman1', 'woman2', 'woman3'].map((m) => `assets/models/people/${m}.glb`),
   'assets/art/overrides.json',
   'assets/icons/icon-180.png',
   'assets/icons/icon-192.png',

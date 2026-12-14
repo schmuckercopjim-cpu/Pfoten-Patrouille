@@ -145,6 +145,10 @@ input[type=range]::-moz-range-thumb { width: 38px; height: 38px; border: 4px sol
 #s-game { padding: 0; background: #000; }
 #game-canvas, #gl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 #gl-canvas { pointer-events: none; }
+#s-game.city #gl-canvas { display: none; }
+#city-canvas { pointer-events: none; }
+.city-btn { background: linear-gradient(180deg, #2bb3c0, #1a7f9a); color: #fff; display: block; margin: 6px auto 12px; }
+.city-btn small { display: block; font-size: 0.55em; opacity: 0.9; }
 #pause, #overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(31,26,41,.6); }
 #pause[hidden], #overlay[hidden] { display: none; }
 .pause-box, .dialog { display: flex; flex-direction: column; align-items: center; min-width: 440px; text-align: center; font-size: 22px; }
