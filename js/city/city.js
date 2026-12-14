@@ -20,6 +20,13 @@ const rnd = P.mulberry(20261214);
 const range = (a, b) => a + (b - a) * rnd();
 
 let sharedRenderer = null, sharedCanvas = null;
+// Fahrbare Dinge: Geschwindigkeit (m/s), Sitzhöhe, Pose der Figur, Springen erlaubt?
+const RIDE = {
+  bike: { name: 'Fahrrad', icon: '🚲', v: 11, lift: 0.42, pose: 'ride', jump: false },
+  trike: { name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0.22, pose: 'ride', jump: false },
+  scooter: { name: 'Scooter', icon: '🛴', v: 9, lift: 0.12, pose: 'scoot', jump: true },
+  skate: { name: 'Skateboard', icon: '🛹', v: 8, lift: 0.14, pose: 'skate', jump: true },
+};
 
 // ------------------------------------------------------------ kleine Textur-Helfer
 function canvasTex(w, h, draw, repeat) {
@@ -1085,8 +1092,44 @@ export class CityMode {
       for (const x of [-0.08, 0.08]) for (const z of [-0.28, 0.28]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 10), wheelMat); w.rotation.z = Math.PI / 2; w.position.set(x, 0.04, z); g.add(w); }
       return g;
     };
-    const spots = [['bahnhof', 6, 'bike'], ['rathausplatz', 3, 'bike'], ['stadtplatz', 3, 'bike'], ['niedermarkt', 3, 'bike'], ['stiftsplatz', 2, 'bike'], ['happyland', 3, 'bike'], ['aupark', 2, 'bike'],
+    const spots = [['bahnhof', 6, 'bike'], ['aupark', 2, 'trike'], ['rathausplatz', 2, 'scooter'], ['bahnhof', 3, 'scooter'], ['rathausplatz', 3, 'bike'], ['stadtplatz', 3, 'bike'], ['niedermarkt', 3, 'bike'], ['stiftsplatz', 2, 'bike'], ['happyland', 3, 'bike'], ['aupark', 2, 'bike'],
       ['aupark', 2, 'skate'], ['rathausplatz', 1, 'skate'], ['leopoldihof', 1, 'skate'], ['stadtplatz', 1, 'skate'], ['happyland', 2, 'skate'], ['konventgarten', 1, 'skate']];
+    const trike = () => {
+      const g = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: [0xd63031, 0x0984e3, 0xfdcb6e][(rnd() * 3) | 0], roughness: 0.5 }), blk = new THREE.MeshStandardMaterial({ color: 0x1e1e1e });
+      const wheel = (x, z, r) => { const w = new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 6, 16), blk); w.rotation.y = Math.PI / 2; w.position.set(x, r, z); g.add(w); };
+      wheel(0, 0.35, 0.2); wheel(-0.25, -0.2, 0.13); wheel(0.25, -0.2, 0.13);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.6), red); frame.position.set(0, 0.3, 0.05); g.add(frame);
+      const axle = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 0.08), red); axle.position.set(0, 0.15, -0.2); g.add(axle);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.22), blk); seat.position.set(0, 0.38, -0.08); g.add(seat);
+      const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 6), red); fork.position.set(0, 0.45, 0.33); g.add(fork);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 6), blk); bar.rotation.z = Math.PI / 2; bar.position.set(0, 0.67, 0.33); g.add(bar);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    };
+    const scooter = () => {
+      const g = new THREE.Group(), col = new THREE.MeshStandardMaterial({ color: [0x00b894, 0xe84393, 0x636e72][(rnd() * 3) | 0], metalness: 0.4, roughness: 0.4 }), blk = new THREE.MeshStandardMaterial({ color: 0x1e1e1e });
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.6), col); deck.position.set(0, 0.09, 0); g.add(deck);
+      for (const z of [-0.3, 0.32]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 12), blk); w.rotation.z = Math.PI / 2; w.position.set(0, 0.07, z); g.add(w); }
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.85, 6), col); stem.position.set(0, 0.5, 0.32); stem.rotation.x = -0.12; g.add(stem);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 6), blk); bar.rotation.z = Math.PI / 2; bar.position.set(0, 0.92, 0.37); g.add(bar);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    };
+    const make = (type) => type === 'bike' ? V.bike((rnd() * 4) | 0, false).root : type === 'trike' ? trike() : type === 'scooter' ? scooter() : skate();
+    // vereinzelt in der ganzen Stadt: an Gehwegen, in Parks, vor Häusern
+    const kinds = ['bike', 'bike', 'trike', 'scooter', 'scooter', 'skate', 'skate'];
+    const walkEdges = this.walkG.edges.filter((e) => e.path.total > 15);
+    const count = this.quality === 'schnell' ? 28 : 48;
+    for (let i = 0, tries = 0; i < count && tries < count * 20; tries++) {
+      const e = walkEdges[(rnd() * walkEdges.length) | 0], p = e.path.at(rnd() * e.path.total), side = rnd() < 0.5 ? -1 : 1, off = e.w / 2 + 0.9;
+      const x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
+      if (Math.abs(x) > 660 || z < -400 || z > 450 || !this.free(x, z, 0.7)) continue;
+      if (this.rideables.some((r) => Math.hypot(r.obj.position.x - x, r.obj.position.z - z) < 25)) continue;
+      const type = kinds[i % kinds.length], obj = make(type);
+      obj.position.set(x, height(x, z) + 0.05, z); obj.rotation.y = Math.atan2(p.tx, p.tz) + (rnd() - 0.5) * 0.6;
+      this.scene.add(obj); this.rideables.push({ type, obj, free: true });
+      i++;
+    }
     let seed = 0;
     for (const [id, n, type] of spots) {
       const pl0 = MAP.PLACES.find((p) => p.id === id);
@@ -1100,10 +1143,11 @@ export class CityMode {
       for (let k = 0; k < n; k++) {
         const x = base[0] + k * 0.9, z = base[1], y = height(x, z);
         let obj;
-        if (type === 'bike') {
+        if (type !== 'bike') obj = make(type);
+        else {
           obj = V.bike(seed++ % 4, false).root;
           const rack = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.025, 6, 14, Math.PI), rackMat); rack.position.set(x, y, z + 0.2); rack.rotation.y = Math.PI / 2; this.scene.add(rack);
-        } else obj = skate();
+        }
         obj.position.set(x, y + 0.05, z); obj.rotation.y = type === 'bike' ? 0 : rnd() * 6;
         this.scene.add(obj);
         this.rideables.push({ type, obj, free: true });
@@ -1122,16 +1166,18 @@ export class CityMode {
     const pl = this.player;
     if (this.riding) {
       const r = this.riding; this.riding = null; r.free = true;
+      this.hero.setGear?.(false);
       r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.05, pl.z - Math.sin(pl.face) * 0.8);
-      this.say(r.type === 'bike' ? 'Fahrrad abgestellt.' : 'Skateboard abgelegt.', 1.5);
+      this.say(`${RIDE[r.type].name} abgestellt.`, 1.5);
       audio.play('click');
       return;
     }
     const r = this.nearRideable();
     if (!r) return;
     r.free = false; this.riding = r;
+    this.hero.setGear?.(true);
     audio.play('boing', 0.6);
-    this.say(r.type === 'bike' ? 'Los geht’s mit dem Fahrrad! 🚲 Nochmal tippen zum Absteigen.' : 'Ab aufs Skateboard! 🛹 Nochmal tippen zum Absteigen.', 2.5);
+    this.say(`Los geht’s mit dem ${RIDE[r.type].name}! ${RIDE[r.type].icon} Helm auf, Schoner an – sicher ist sicher! Nochmal tippen zum Absteigen.`, 3);
   }
 
   /** Personen und fahrende Fahrzeuge sind fest – man läuft nicht hindurch. Rückgabe: wie tief man „drin“ wäre (0 = frei).
@@ -1354,6 +1400,7 @@ export class CityMode {
       v.rider = person();
       v.rider.root.rotation.y = 0;
       v.seat.add(v.rider.root);
+      if (!v.mesh.userData.helmet) v.mesh.userData.helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: [0x2e86de, 0xe84393, 0x27ae60, 0xf1c40f][(rnd() * 4) | 0], roughness: 0.4 }));
       if (v.mesh.userData.helmet) {
         const head = v.rider.root.getObjectByName('Head');
         if (head) { const s = new THREE.Vector3(); head.getWorldScale(s); const h = v.mesh.userData.helmet; h.scale.setScalar(1 / s.x); h.position.set(0, 0.12 / s.x, 0.01 / s.x); head.add(h); }
@@ -1614,7 +1661,7 @@ export class CityMode {
   press(k) {
     const pl = this.player;
     if (k === 'ride') { this.toggleRide(); return; }
-    if (k === 'jump' && this.riding?.type === 'bike') { audio.play('click'); return; }
+    if (k === 'jump' && this.riding && !RIDE[this.riding.type].jump) { audio.play('click'); return; }
     if (k === 'jump' && pl.ground) { pl.vy = this.heroId === 'mieze' ? 7.2 : this.heroId === 'piep' ? 6.2 : 6.6; pl.ground = false; audio.play('jump', 0.7, true); }
     if (k === 'voice') {
       audio.play(HEROES[this.heroId].voice);
@@ -1659,7 +1706,7 @@ export class CityMode {
     const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw), rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
     let mx = fx * jy + rx * jx, mz = fz * jy + rz * jx; const ml = Math.hypot(mx, mz);
     if (ml > 0) { mx /= ml; mz /= ml; }
-    const rideV = this.riding ? (this.riding.type === 'bike' ? 11 : 8) : 0;
+    const rideV = this.riding ? RIDE[this.riding.type].v : 0;
     const maxV = rideV ? rideV * (run ? 1 : 0.6) : (run ? 6.5 : 2.6) * (pl.inWater ? 0.55 : 1) * (this.heroId === 'piep' ? 1.05 : 1);
     pl.speed = lerp(pl.speed, mag > 0.05 ? maxV * Math.max(0.4, mag) : 0, Math.min(1, dt * (rideV ? 2.5 : 8)));
     if (ml > 0) {
@@ -1700,7 +1747,7 @@ export class CityMode {
     else if (pl.ground) pl.y = floor;
     // Figur
     const h = this.hero;
-    const lift = this.riding ? (this.riding.type === 'bike' ? 0.42 : 0.14) : 0;
+    const lift = this.riding ? RIDE[this.riding.type].lift : 0;
     h.root.position.set(pl.x, pl.y + lift, pl.z);
     h.root.rotation.y = pl.face;
     if (this.riding) { const o = this.riding.obj; o.position.set(pl.x, pl.y + 0.02, pl.z); o.rotation.y = pl.face; if (this.riding.type === 'bike') o.rotation.z = -Math.max(-0.3, Math.min(0.3, (this.turnRate || 0) * 0.08)); }
@@ -1708,7 +1755,7 @@ export class CityMode {
     this.heroLight.intensity = (this.night || 0) * 6;
     pl.cheer = Math.max(0, pl.cheer - dt);
     let anim = 'idle', speed = 1;
-    if (this.riding) { anim = this.riding.type === 'bike' ? 'ride' : (pl.ground ? 'skate' : 'jump'); speed = this.riding.type === 'bike' ? pl.speed / 5 : 1; }
+    if (this.riding) { const R0 = RIDE[this.riding.type]; anim = pl.ground ? R0.pose : 'jump'; speed = R0.pose === 'ride' ? pl.speed / 4 : 1; }
     else if (pl.bump > 0.5) anim = 'hurt';
     else if (!pl.ground) anim = pl.vy > 0 ? 'jump' : 'fall';
     else if (pl.cheer > 0) anim = 'cheer';
@@ -1919,7 +1966,7 @@ export class CityMode {
     const btn = (key, x, yy, r, color, draw) => { this.btn[key] = { x, y: yy, r }; g.fillStyle = color; g.beginPath(); g.arc(x, yy, r, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 3; g.stroke(); draw(x, yy); };
     btn('jump', W - 80, H - 90, 46, 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x, yy - 18); g.lineTo(x + 18, yy + 4); g.lineTo(x + 7, yy + 4); g.lineTo(x + 7, yy + 18); g.lineTo(x - 7, yy + 18); g.lineTo(x - 7, yy + 4); g.lineTo(x - 18, yy + 4); g.closePath(); g.fill(); });
     const nr = this.riding || this.nearRideable();
-    if (nr) btn('ride', W - 175, H - 150, 34, 'rgba(45,125,210,0.92)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(this.riding ? '⬇️' : nr.type === 'bike' ? '🚲' : '🛹', x, yy + 2); });
+    if (nr) btn('ride', W - 175, H - 150, 34, 'rgba(45,125,210,0.92)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(this.riding ? '⬇️' : RIDE[nr.type].icon, x, yy + 2); });
     else delete this.btn.ride;
     btn('voice', W - 175, H - 60, 34, 'rgba(255,152,0,0.9)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText('🐾', x, yy + 2); });
     if (!this.hintShown && this.t < 9) { g.font = F(14, 700); g.fillStyle = 'rgba(255,255,255,0.85)'; g.textAlign = 'left'; g.fillText('Links ziehen = laufen · rechts wischen = umschauen', 20, H - 200); }

@@ -155,3 +155,7 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Bogenpflaster (Fächer aus Granitwürfeln), schmaler Gehsteig mit Randstein.
 - Mauern unten aus Bruchstein, auf der Seite der Ortnergasse darüber hoher grauer Putz mit Geländer; Brücke grau verputzt mit Ziegel-Widerlagern und Medaillon.
 - Stiege entlang der hohen Mauer hinauf (begehbar), grüne Wandlaternen, Steinfigur an der Albrechtsbergergasse; keine parkenden Autos im Hohlweg.
+
+## Neu in 2.6
+- In der ganzen Stadt stehen vereinzelt Fahrräder, Dreiräder, Scooter und Skateboards (plus Radständer an den Plätzen) – alle fahrbar (blauer Knopf / Taste F).
+- Beim Fahren tragen die Helden automatisch Helm sowie Knie- und Ellbogenschoner; auch die Radfahrer in der Stadt fahren mit Helm.

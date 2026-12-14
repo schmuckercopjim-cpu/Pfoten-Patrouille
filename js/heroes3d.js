@@ -162,8 +162,22 @@ function build(id) {
   else if (s.tail === 'cat') tail = tube([[0, 0, 0], [0, -0.02, -0.15], [0, 0.12, -0.28], [0, 0.32, -0.3], [0, 0.42, -0.22]], 0.03, fur, 0.022);
   else tail = tube([[0, 0, 0], [0, -0.1, -0.15], [0, -0.22, -0.35], [0, -0.3, -0.52], [0, -0.28, -0.7]], 0.022, pink, 0.006);
   tailRoot.add(tail);
+  // Schutzausrüstung (Helm, Knie- und Ellbogenschoner) – nur beim Fahren sichtbar
+  const gear = new THREE.Group(); gear.visible = false;
+  const shell = mat(0xff7a1a, { roughness: 0.35 }), pad = mat(0x24313f, { roughness: 0.6 }), strap = mat(0x111111);
+  const helmet = new THREE.Group();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(s.head * 1.08, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), shell); dome.scale.set(1, 0.85, 1.08); helmet.add(dome);
+  for (const k of [-1, 0, 1]) { const vent = new THREE.Mesh(new THREE.BoxGeometry(s.head * 0.12, s.head * 0.06, s.head * 0.9), pad); vent.position.set(k * s.head * 0.35, s.head * 0.86, 0); helmet.add(vent); }
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(s.head * 1.2, s.head * 0.06, s.head * 0.35), shell); visor.position.set(0, s.head * 0.05, s.head * 1.02); visor.rotation.x = 0.25; helmet.add(visor);
+  for (const k of [-1, 1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(s.head * 0.05, s.head * 0.7, s.head * 0.05), strap); st.position.set(k * s.head * 0.8, -s.head * 0.3, s.head * 0.15); helmet.add(st); }
+  helmet.position.y = s.head * 0.25; head.add(helmet);
+  const pads = [];
+  for (const l of legs) { const kp = new THREE.Mesh(new THREE.SphereGeometry(0.06 * B, 10, 8), pad); kp.scale.set(1, 1.2, 0.7); kp.position.set(0, 0, 0.05 * B); l.knee.add(kp); pads.push(kp); }
+  for (const a of arms) { const ep = new THREE.Mesh(new THREE.SphereGeometry(0.05 * B, 10, 8), pad); ep.scale.set(1, 1.1, 0.8); ep.position.set(0, 0, -0.04 * B); a.el.add(ep); pads.push(ep); }
+  const gearParts = [helmet, ...pads];
+  gearParts.forEach((g) => { g.visible = false; });
   root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { root, body, torso, head, neck, legs, arms, tailRoot };
+  return { root, body, torso, head, neck, legs, arms, tailRoot, gearParts };
 }
 
 // ------------------------------------------------------------ Posen
@@ -191,6 +205,7 @@ function pose(p, state, t, k) {
     case 'cheer': tgt.shL = -2.9 + Math.sin(t * 3) * 0.3; tgt.shR = -2.9 - Math.sin(t * 3) * 0.3; tgt.elL = tgt.elR = -0.2; tgt.bob = Math.max(0, Math.sin(t * 2)) * 0.08; tgt.tail = Math.sin(t * 9) * 0.6; tgt.headTilt = 0.15; break;
     case 'sit': tgt.hipL = tgt.hipR = -1.4; tgt.kneeL = tgt.kneeR = 1.4; tgt.crouch = 0.2; break;
     case 'ride': tgt.hipL = -1.3 + s * 0.45; tgt.hipR = -1.3 - s * 0.45; tgt.kneeL = 1.3 - s * 0.4; tgt.kneeR = 1.3 + s * 0.4; tgt.crouch = 0.18; tgt.lean = 0.35; tgt.shL = tgt.shR = -1.2; tgt.elL = tgt.elR = -0.3; tgt.tail = 0.4; break;
+    case 'scoot': tgt.hipL = -0.15; tgt.hipR = 0.3 + Math.max(0, Math.sin(t)) * 0.5; tgt.kneeL = 0.3; tgt.kneeR = 0.4; tgt.lean = 0.1; tgt.shL = tgt.shR = -1.3; tgt.elL = tgt.elR = -0.2; break;
     case 'skate': tgt.hipL = -0.35; tgt.hipR = 0.25; tgt.kneeL = 0.55; tgt.kneeR = 0.45; tgt.crouch = 0.05; tgt.lean = 0.12; tgt.armOutL = 0.9; tgt.armOutR = 0.7; tgt.tail = Math.sin(t * 2) * 0.3; break;
     default: // idle
       tgt.bob = Math.sin(t * 0.8) * 0.008; tgt.shL = Math.sin(t * 0.8) * 0.06; tgt.shR = -Math.sin(t * 0.8) * 0.06; tgt.headTilt = Math.sin(t * 0.4) * 0.08;
@@ -208,7 +223,7 @@ function pose(p, state, t, k) {
   p.head.rotation.z = cur.headTilt; p.head.rotation.x = -cur.lean * 0.5;
 }
 
-const RATE = { run: 13, slide: 13, walk: 7, climb: 7, cheer: 3, idle: 1, ride: 9, skate: 2 };
+const RATE = { run: 13, slide: 13, walk: 7, climb: 7, cheer: 3, idle: 1, ride: 9, skate: 2, scoot: 3 };
 
 /** Gleiche Schnittstelle wie assets3d.instance(): { root, pivot, model, mixer, has, play, update, dispose, setTime } */
 export function heroInstance(id, opts = {}) {
@@ -234,6 +249,8 @@ export function heroInstance(id, opts = {}) {
     /** Pose ohne Übergang (für Porträts) */
     setTime(key, phase) { state = key; parts.cur = null; t = phase * Math.PI * 2; pose(parts, state, t, 1); },
     dispose() {},
+    /** Helm und Schoner an/aus */
+    setGear(on) { parts.gearParts.forEach((g) => { g.visible = on; }); },
     parts,
   };
   api.setTime('idle', 0);
