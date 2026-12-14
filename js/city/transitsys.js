@@ -101,12 +101,13 @@ export const TransitMixin = {
         b.dwell -= dt; target = 0;
         if (b.dwell <= 0) {
           b.stopI++;
+          this.sound?.busDepart(b);
           if (this.aboard?.veh === b) { const n = b.line.stops[b.stopI]; this.say(n ? `🚌 Nächster Halt: ${n.c.name}` : '🚌 Nächster Halt: Endstation', 2.5); }
         }
       } else if (st) {
         const toSt = st.s - b.s;
         if (toSt < 40) target = Math.min(target, Math.max(1.2, toSt * 0.35));
-        if (toSt <= 0.8) { b.dwell = 9; b.v = 0; if (this.aboard?.veh === b) { this.say(`🚏 ${st.c.name} – hier kannst du aussteigen.`, 3); H.audio.play('click'); } }
+        if (toSt <= 0.8) { b.dwell = 9; b.v = 0; this.sound?.busArrive(b); if (this.aboard?.veh === b) { this.say(`🚏 ${st.c.name} – hier kannst du aussteigen.`, 3); H.audio.play('click'); } }
       }
       const check = (ox, oz, dist, yaw) => {
         const dx = ox - pos.x, dz = oz - pos.z, ahead = dx * pos.tx + dz * pos.tz, side = Math.abs(-dx * pos.tz + dz * pos.tx);
@@ -367,7 +368,7 @@ export const TransitMixin = {
     if (stopAt != null && !t.passed) {
       const toSt = (stopAt - t.s) * t.dir;
       if (toSt < 160) v = Math.max(1.2, toSt * 0.16);
-      if (toSt <= 0.5 && !t.stopped) { t.stopped = 25; v = 0; if (this.aboard?.type === 'train') this.say('🚆 Klosterneuburg-Kierling – hier kannst du aussteigen.', 3); }
+      if (toSt <= 0.5 && !t.stopped) { t.stopped = 25; v = 0; this.sound?.trainArrive(); if (this.aboard?.type === 'train') this.say('🚆 Klosterneuburg-Kierling – hier kannst du aussteigen.', 3); }
     }
     if (t.stopped > 0) { t.stopped -= dt; v = 0; if (t.stopped <= 0) { t.stopped = 0; t.passed = true; } }
     t.v = lerp(t.v ?? 20, v, Math.min(1, dt * 1.2));

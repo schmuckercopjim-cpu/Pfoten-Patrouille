@@ -13,6 +13,7 @@ import * as audio from '../audio.js';
 import { HEROES } from '../config.js';
 import { installTransit } from './transitsys.js';
 import * as T from './transit.js';
+import { CitySound } from './sound.js';
 
 const { height } = MAP;
 const HERO_H = { bello: 1.15, mieze: 1.0, piep: 0.78 };
@@ -385,6 +386,7 @@ export class CityMode {
   blocked(x, z, r, y = -Infinity) {
     for (const c of this.near(x, z)) {
       if (c.top != null && y > c.top) continue;
+      if (c.bot != null && y < c.bot) continue; // z. B. Brückengeländer: darunter frei durchfahren
       if (c.type === 'circle') { if (Math.hypot(x - c.x, z - c.z) < c.r + r) return c; continue; }
       if (c.type === 'poly') {
         if (x < c.x0 - r || x > c.x1 + r || z < c.z0 - r || z > c.z1 + r) continue;
@@ -773,6 +775,7 @@ export class CityMode {
       fence(x0, z0, x1, z1, top, top);
       box((x0 + x1) / 2, top + 0.35, (z0 + z1) / 2, 0.45, 0.7, Math.hypot(x1 - x0, z1 - z0), Math.atan2(x1 - x0, z1 - z0), stone);
       this.addBox((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, 0.3, -Math.atan2(z1 - z0, x1 - x0), top + 1.2);
+      this.colliders[this.colliders.length - 1].bot = top - 1.5;
     }
     // Stützmauern beidseits des Hohlwegs mit Geländer obenauf
     this.wallLamps = [];
@@ -1940,6 +1943,8 @@ export class CityMode {
 
   frame(now) {
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (!this.sound) this.sound = new CitySound(this);
+    this.sound.update(dt);
     if (!this.paused) {
       this.t += dt;
       this.envT = (this.envT || 0) - dt;
@@ -2264,6 +2269,7 @@ export class CityMode {
   destroy() {
     this.save();
     this.dead = true;
+    this.sound?.destroy();
     cancelAnimationFrame(this.raf);
     const cv = this.overlay;
     cv.removeEventListener('pointerdown', this.onDown); cv.removeEventListener('pointermove', this.onMove);

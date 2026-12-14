@@ -185,3 +185,9 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Wiener Straße vom Kreisverkehr bis zum Niedermarkt ist jetzt eben (das grobe Höhenraster hatte dort einen Hügel erzeugt).
 - Mauer zum Stift entlang der Wiener Straße auf 1,4 m Höhe begrenzt.
 - Straßenlaternen nur noch am Fahrbahnrand: keine Laternen mehr auf Fahrbahnen oder auf der Mittelinsel von Kreisverkehren.
+## 2.9.3 – Klänge & Musik, Hundskehle-Durchfahrt
+- Klangkulisse live erzeugt (Web Audio, keine Dateien): Motoren der nahen Autos, Busse und Mopeds mit Richtung, ferner Stadtverkehr, Bus-Türen und Haltewunsch-Gong, S-Bahn (Rollgeräusch, Schienenstöße, Bremsen, Bahnsteig-Gong), Vögel (nicht im Winter, im Frühling mehr), Wind, Kierlingbach, Ampel-Tackern für Fußgänger, Stimmengewirr bei Leuten, Supermarkt (Kühlregale, Kassenpiepser), Glocken des Stifts zur vollen Stunde.
+- Durchsagen im Bus („Nächste Haltestelle …“) und am Bahnhof mit der deutschen Systemstimme des Geräts.
+- Eigene Stadtmusik, die sich anpasst: tagsüber locker (F-Dur, 96 bpm), abends/nachts ruhig, im Winter mit Glitzer-Glöckchen; im Bus/Zug und im Supermarkt gedämpft.
+- Hundskehle: Unter der Bogenbrücke kann man jetzt durchgehen und durchfahren (das Brückengeländer blockierte fälschlich auch unten).
+

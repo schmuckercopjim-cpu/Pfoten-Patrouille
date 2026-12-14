@@ -459,7 +459,7 @@ async function startCity() {
   });
   load.hidden = true;
   game.start();
-  audio.playMusic('level_a');
+  audio.stopMusic(0.5); // die Stadt hat eigene, live erzeugte Musik und Klangkulisse
 }
 
 function showCityPause() {

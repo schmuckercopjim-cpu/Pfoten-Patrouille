@@ -108,5 +108,8 @@ export function duck(on) {
   if (music?.gain && ctx) music.gain.gain.setTargetAtTime(on ? 0.3 : 1, ctx.currentTime, 0.05);
 }
 
+export function context() { return ctx; }
+export function outputs() { return { sfx: sfxGain, music: musicGain }; }
+
 export function suspend() { ctx?.suspend(); }
 export function resume() { if (ctx && ctx.state === 'suspended') ctx.resume(); }
