@@ -38,19 +38,19 @@ export const PAWS = [
 
 const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 
-// Oberstadt-Plateau (Stift, Stiftsplatz, Rathausplatz) – Rand grob nach Stiegen und Hundskehle
-const PLATEAU = [[-135, 520], [-150, 220], [-140, 120], [-118, 35], [-90, -35], [-58, -92], [10, -118], [100, -112], [150, -40], [150, 60], [138, 160], [150, 260], [175, 520]];
-function signedDist(x, z, poly) {
-  let inside = false, best = Infinity;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [ax, az] = poly[j], [bx, bz] = poly[i];
-    if ((bz > z) !== (az > z) && x < (ax - bx) * (z - bz) / (az - bz) + bx) inside = !inside;
-    const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l));
-    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
-  }
-  return inside ? -best : best;
+// Echte Geländehöhen: EU-DEM v1.1 (Copernicus Land Monitoring Service, 25 m), abgefragt über api.opentopodata.org.
+// Raster 60 m, x von -690 bis 690, z von -450 bis 450; Werte in Metern über 166 m Seehöhe.
+const DEM = { x0: -690, z0: -450, step: 60, nx: 24, nz: 16, base: 166, h: [30.5, 27.3, 23.8, 21.7, 20.4, 18.3, 16.3, 14.7, 12.3, 8.7, 2.6, 1.0, 0.4, 0.0, 0.7, 1.7, 3.3, 5.4, 10.0, 11.3, 9.3, 4.2, 0.9, 2.9, 29.3, 26.7, 23.6, 20.8, 19.4, 18.0, 15.3, 14.0, 13.0, 9.6, 4.3, 1.4, 0.8, 0.3, 1.1, 1.9, 3.2, 4.7, 6.2, 8.2, 7.5, 8.0, 3.1, 0.9, 30.2, 27.0, 23.9, 20.8, 19.6, 18.3, 14.1, 12.4, 12.8, 10.2, 5.8, 1.6, 0.9, 1.2, 2.4, 2.6, 3.0, 3.5, 4.5, 5.5, 6.2, 7.9, 7.7, 3.0, 31.7, 27.8, 24.5, 21.8, 19.8, 17.9, 13.2, 11.2, 11.5, 10.3, 7.1, 2.6, 0.9, 2.0, 3.4, 3.4, 3.6, 3.6, 3.8, 4.6, 5.1, 7.8, 8.8, 6.9, 32.5, 28.5, 25.2, 22.3, 19.0, 16.1, 13.7, 12.1, 11.0, 9.7, 7.4, 4.2, 1.5, 1.7, 3.4, 3.5, 4.0, 3.8, 2.9, 3.8, 6.5, 8.1, 8.6, 6.5, 30.7, 27.5, 25.1, 22.4, 19.3, 15.8, 14.3, 13.5, 10.7, 8.4, 6.9, 7.0, 5.0, 2.5, 3.3, 4.0, 4.1, 3.3, 2.0, 2.5, 5.8, 7.8, 7.7, 5.0, 27.0, 25.2, 24.0, 21.8, 19.2, 16.3, 14.1, 13.5, 10.3, 7.5, 8.8, 13.9, 13.8, 8.5, 4.8, 4.4, 4.1, 2.4, 1.0, 2.1, 3.7, 4.6, 4.9, 3.1, 23.4, 21.9, 21.0, 20.5, 18.8, 16.4, 12.7, 11.2, 8.9, 9.3, 16.0, 22.8, 24.0, 19.0, 11.3, 3.9, 5.2, 3.2, 0.1, 1.8, 5.1, 5.8, 4.5, 1.8, 20.5, 18.6, 16.9, 16.7, 16.1, 14.3, 10.8, 9.3, 9.5, 16.9, 24.4, 30.4, 31.3, 28.2, 18.6, 6.1, 6.1, 5.8, 6.9, 8.4, 9.5, 7.7, 5.0, 2.9, 16.1, 14.2, 12.4, 11.9, 11.5, 10.6, 8.8, 9.7, 16.2, 23.0, 28.7, 30.8, 31.3, 31.5, 20.5, 7.7, 4.7, 7.9, 10.1, 12.0, 12.3, 11.1, 7.1, 4.6, 13.8, 12.0, 10.7, 10.9, 11.0, 10.4, 11.1, 13.8, 21.2, 24.7, 27.5, 28.6, 29.9, 28.0, 16.7, 5.1, 2.0, 7.0, 10.3, 12.3, 13.4, 13.9, 7.9, 4.0, 20.0, 17.7, 15.7, 14.4, 13.8, 11.9, 16.0, 21.5, 25.0, 27.1, 27.6, 26.7, 26.6, 22.4, 11.6, 2.8, 1.5, 3.6, 10.8, 12.7, 13.6, 14.7, 8.0, 2.9, 27.7, 25.5, 24.2, 22.6, 19.2, 16.9, 21.5, 25.9, 27.9, 28.8, 28.2, 27.3, 25.4, 20.8, 11.8, 3.8, 2.1, 1.4, 8.3, 12.8, 13.0, 14.2, 9.5, 3.2, 38.0, 34.3, 31.6, 30.2, 26.0, 25.5, 27.5, 28.9, 29.3, 29.6, 28.9, 28.1, 26.7, 22.7, 15.8, 9.2, 3.4, 1.3, 4.8, 11.5, 12.2, 11.6, 7.2, 3.5, 46.9, 42.0, 37.8, 36.7, 34.3, 31.5, 31.5, 32.0, 31.1, 30.3, 29.5, 28.8, 27.9, 24.9, 21.6, 15.5, 8.9, 3.3, 2.3, 7.6, 10.4, 10.2, 7.8, 4.7, 56.7, 49.5, 43.8, 41.3, 39.9, 36.0, 34.6, 35.2, 34.2, 31.8, 30.2, 29.4, 28.1, 25.8, 25.3, 22.0, 16.4, 5.9, 3.6, 3.1, 7.0, 8.4, 6.5, 2.1] };
+function demAt(x, z) {
+  const fx = Math.min(DEM.nx - 1.001, Math.max(0, (x - DEM.x0) / DEM.step)), fz = Math.min(DEM.nz - 1.001, Math.max(0, (z - DEM.z0) / DEM.step));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
+  // weiche (kubisch geglättete) Interpolation, damit Hänge keine Knicke haben
+  const sx = tx * tx * (3 - 2 * tx) * 0.5 + tx * 0.5, sz = tz * tz * (3 - 2 * tz) * 0.5 + tz * 0.5;
+  const H = (i, j) => DEM.h[j * DEM.nx + i];
+  const a = H(ix, iz) + (H(ix + 1, iz) - H(ix, iz)) * sx, b = H(ix, iz + 1) + (H(ix + 1, iz + 1) - H(ix, iz + 1)) * sx;
+  return a + (b - a) * sz;
 }
+
 export function distToPolyline(x, z, pts) {
   let best = Infinity;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -88,18 +88,12 @@ export function creekDist(x, z) {
   return best;
 }
 
-/** Geländehöhe in Metern (Unterstadt/Au ≈ 0, Oberstadt ≈ 20) */
+/** Geländehöhe in Metern (0 = 166 m Seehöhe; Niedermarkt ≈ 2,5, Stiftsplatz ≈ 28) */
 export function height(x, z) {
-  let h = 0.5;
-  const d = signedDist(x, z, PLATEAU);
-  h += 20 * (1 - smooth(-12, 38, d));
-  // Kierlingtal steigt nach Westen leicht an, Hügel im Süden und Südwesten
-  h += Math.max(0, -x - 350) * 0.025;
-  h += smooth(420, 750, z) * 25 + smooth(-200, -700, x) * smooth(300, 650, z) * 20;
-  // Au und Donau im Norden/Osten
-  const au = Math.min(1, smooth(250, 420, x) * smooth(-50, -300, z) + smooth(-400, -520, z));
-  h = h * (1 - au) + 0.3 * au;
-  h -= smooth(-640, -700, z) * 3;
+  let h = demAt(x, z);
+  // außerhalb des Messrasters: sanft weiter (Wienerwald im Süden/Westen steigt, Donau im Norden fällt)
+  const ox = Math.max(0, Math.abs(x) - 690), oz = Math.max(0, z - 450), on = Math.max(0, -450 - z);
+  h += ox * 0.03 + oz * 0.06 - Math.min(4, on * 0.02);
   // Kierlingbach-Graben
   const dc = creekDist(x, z);
   if (dc < 7) h -= (1 - dc / 7) * 2.3;

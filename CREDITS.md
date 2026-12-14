@@ -35,3 +35,6 @@ dieses Spiel erstellt. Die Wahrzeichen sind vereinfacht nachgebaut, nicht maßst
 ## Stadtplan
 - Kartendaten © OpenStreetMap-Mitwirkende, verfügbar unter der Open Database License (ODbL) 1.0 – https://www.openstreetmap.org/copyright
   (`tools/klosterneuburg.osm`, umgewandelt in `assets/city/klosterneuburg.json`)
+
+## Gelände
+- Höhendaten: EU-DEM v1.1 – „Produced using Copernicus data and information funded by the European Union – EU-DEM layers“ (Copernicus Land Monitoring Service, 25 m), abgefragt über die öffentliche API von Open Topo Data (opentopodata.org). Eingebettet als 60-m-Raster in `js/city/map.js`.

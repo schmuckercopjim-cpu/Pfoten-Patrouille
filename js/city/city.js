@@ -275,7 +275,7 @@ export class CityMode {
     P.loadPeople().then(() => { if (!this.dead) this.spawnPeople(); });
     this.say(`Kommissarin Klecks: Professor Zahnrad hat ${MAP.PAWS.length} goldene Pfotenmarken in Klosterneuburg versteckt. Findet sie alle!`, 6);
     if (sv.x != null) this.say('Willkommen zurück! Du bist dort, wo du aufgehört hast.', 3);
-    this.say('Stadtplan: © OpenStreetMap-Mitwirkende', 4);
+    this.say('Stadtplan: © OpenStreetMap-Mitwirkende · Gelände: EU-DEM (Copernicus)', 4);
   }
 
   setupRenderer() {
