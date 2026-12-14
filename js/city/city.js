@@ -348,7 +348,7 @@ export class CityMode {
     s.add(this.sun, this.sun.target);
     s.fog = new THREE.Fog(0xcfe0ec, 150, 900);
     this.lampLights = [];
-    for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffc98a, 0, 26, 1.6); s.add(l); this.lampLights.push(l); }
+    for (let i = 0; i < 10; i++) { const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6); s.add(l); this.lampLights.push(l); }
 
     this.buildRoads();       // zuerst: Gelände-Farben, Bäume und Schilder brauchen Wege, Flächen und Gebäude
     this.buildAreas();
@@ -360,6 +360,7 @@ export class CityMode {
     this.buildTrees();
     this.buildLamps();
     this.buildSigns();
+    this.buildHouseNumbers();
     this.buildRail();
     this.buildPaws();
     this.buildTraffic();
@@ -1037,6 +1038,7 @@ export class CityMode {
     }
     this.buildParkedCars();
     this.buildRideables();
+    this.loadAnimals();
   }
 
   // Parkende Autos: entlang ruhiger Straßen (halb am Gehsteig, wie in der Altstadt üblich) und auf Parkplätzen
@@ -1078,6 +1080,125 @@ export class CityMode {
     for (const sp of spots) this.addBox(sp.x, sp.z, 0.95, 2.2, -sp.yaw, height(sp.x, sp.z) + 1.6);
     this.scene.add(group);
     this.parked = { group, spots };
+  }
+
+  // Hausnummern (blaue Emailtafeln wie in Österreich) aus den OSM-Adressen – alle Tafeln in einem Mesh
+  buildHouseNumbers() {
+    const list = [];
+    const byPoly = (x, z) => this.data.buildings.find((b) => B.inPoly(x, z, b.p));
+    for (const b of this.data.buildings) if (b.hn) list.push({ b, hn: b.hn, st: b.st });
+    for (const a of this.data.addr || []) { const b = byPoly(a.x, a.z); if (b && !b.hn) list.push({ b, hn: a.hn, st: a.st }); }
+    const uniq = [...new Set(list.map((l) => l.hn))].slice(0, 256);
+    const N = 16, cell = 64;
+    const atlas = canvasTex(N * cell, N * cell, (g) => {
+      uniq.forEach((t, i) => {
+        const x = (i % N) * cell, y = Math.floor(i / N) * cell;
+        g.fillStyle = '#1f4aa0'; g.fillRect(x + 2, y + 10, cell - 4, cell - 20);
+        g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(x + 6, y + 14, cell - 12, cell - 28);
+        g.fillStyle = '#fff'; g.font = `bold ${t.length > 3 ? 18 : 24}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(t, x + cell / 2, y + cell / 2 + 1);
+      });
+    });
+    atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping; atlas.anisotropy = 4;
+    const pos = [], uv = [], nor = [];
+    for (const { b, hn, st } of list) {
+      const idx = uniq.indexOf(hn); if (idx < 0) continue;
+      // Wand zur (passenden) Straße
+      let best = null, bd = Infinity;
+      for (let i = 0; i < b.p.length; i++) {
+        const [ax, az] = b.p[i], [bx, bz] = b.p[(i + 1) % b.p.length], L2 = Math.hypot(bx - ax, bz - az);
+        if (L2 < 3) continue;
+        const mx = ax + (bx - ax) * 0.3, mz = az + (bz - az) * 0.3;
+        let nx = -(bz - az) / L2, nz = (bx - ax) / L2;
+        if (B.inPoly(mx + nx * 0.4, mz + nz * 0.4, b.p)) { nx = -nx; nz = -nz; }
+        const rd = this.roadAt(mx + nx * 3, mz + nz * 3, 12);
+        if (!rd) continue;
+        const d = MAP.distToPolyline(mx, mz, rd.p) - (rd.name === st ? 20 : 0);
+        if (d < bd) { bd = d; best = { mx, mz, nx, nz, tx: (bx - ax) / L2, tz: (bz - az) / L2 }; }
+      }
+      if (!best) continue;
+      const { mx, mz, nx, nz, tx, tz } = best, y = MAP.surface(mx, mz) + 2.6, w = 0.2, h = 0.15;
+      const cx = mx + nx * 0.07, cz = mz + nz * 0.07;
+      const P = (sx, sy) => [cx + tx * sx * w, y + sy * h, cz + tz * sx * w];
+      const u0 = (idx % N) / N, v0 = 1 - (Math.floor(idx / N) + 1) / N, du = 1 / N;
+      const A0 = P(-1, -1), A1 = P(1, -1), A2 = P(1, 1), A3 = P(-1, 1);
+      // Ausrichtung prüfen: Vorderseite nach außen
+      const flip = (tx * nz - tz * nx) > 0;
+      const quad = flip ? [A1, A0, A3, A1, A3, A2] : [A0, A1, A2, A0, A2, A3];
+      const quv = flip ? [[u0 + du, v0], [u0, v0], [u0, v0 + du], [u0 + du, v0], [u0, v0 + du], [u0 + du, v0 + du]] : [[u0, v0], [u0 + du, v0], [u0 + du, v0 + du], [u0, v0], [u0 + du, v0 + du], [u0, v0 + du]];
+      quad.forEach((q, i) => { pos.push(...q); uv.push(...quv[i]); nor.push(nx, 0, nz); });
+    }
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    this.scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.4, side: THREE.DoubleSide })));
+    this.houseNumbers = pos.length / 18;
+  }
+
+  // Streunende Hunde und Katzen (CC0-Modelle von Quaternius) auf Gehsteigen und Wegen
+  async loadAnimals() {
+    if (this.animals) return;
+    this.animals = [];
+    const { GLTFLoader } = await import('../three/GLTFLoader.js');
+    const { MeshoptDecoder } = await import('../three/meshopt_decoder.module.js');
+    const { clone } = await import('../three/SkeletonUtils.js');
+    const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+    const get = (f) => new Promise((res) => loader.load(`assets/models/animals/${f}.glb`, res, undefined, () => res(null)));
+    const [dog, cat] = await Promise.all([get('shiba'), get('cat')]);
+    if (this.dead) return;
+    const n = this.quality === 'schnell' ? 4 : 9;
+    const make = (gltf, kind, i) => {
+      if (!gltf) return;
+      const model = clone(gltf.scene);
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model), sz = box.getSize(new THREE.Vector3());
+      const target = kind === 'dog' ? 0.55 : 0.32, sc = target / sz.y;
+      model.scale.setScalar(sc);
+      const tints = kind === 'dog' ? [0xffffff, 0x6b4a30, 0x2a2522, 0xf1e6d2] : [0xffa860, 0x9a9aa2, 0x333333, 0xffffff];
+      const tint = new THREE.Color(tints[i % tints.length]);
+      model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; o.material = o.material.clone(); if (i % tints.length) o.material.color.multiply(tint); } });
+      const pivot = new THREE.Group(); model.rotation.y = 0; pivot.add(model);
+      const root = new THREE.Group(); root.add(pivot); this.scene.add(root);
+      const mixer = new THREE.AnimationMixer(model), acts = {};
+      for (const c of gltf.animations) { const nm = c.name.split('|').pop(); acts[nm] = mixer.clipAction(c); }
+      const a = this.newAgent({ kind: 'animal', species: kind, root, mixer, acts, speed: kind === 'dog' ? 1.6 : 1.1, side: i % 2 ? 1 : -1, G: this.walkG, mode: 'walk', t: 0 }, 700 + i * 31);
+      a.cur = null; this.playA(a, 'Walk');
+      this.animals.push(a);
+    };
+    for (let i = 0; i < n; i++) { make(dog, 'dog', i); make(cat, 'cat', i); }
+  }
+  playA(a, name, fade = 0.25) {
+    const act = a.acts[name] || a.acts.Walk; if (!act || a.cur === act) return;
+    act.reset().play(); if (a.cur) act.crossFadeFrom(a.cur, fade, false); a.cur = act;
+  }
+  updateAnimals(dt) {
+    if (!this.animals?.length) return;
+    const pl = this.player, cam = this.camera.position;
+    for (const a of this.animals) {
+      a.t -= dt;
+      const p0 = a.root.position, dpl = Math.hypot(pl.x - p0.x, pl.z - p0.z);
+      // Verhalten: Katzen laufen vor der Figur weg, Hunde kommen schnuppern
+      if (a.species === 'cat' && dpl < 3.5 && a.mode !== 'flee') { a.mode = 'flee'; a.t = 2.5; audio.play('meow', 0.5, true); }
+      if (a.species === 'dog' && dpl < 4 && a.mode === 'walk' && Math.random() < 0.01) { a.mode = 'greet'; a.t = 3; audio.play('bark', 0.5, true); }
+      if (a.t <= 0) { a.mode = Math.random() < 0.3 ? 'rest' : 'walk'; a.t = 3 + Math.random() * 6; }
+      let v = a.mode === 'walk' ? a.speed : a.mode === 'flee' ? a.speed * 4 : 0;
+      a.s += v * dt;
+      if (a.s >= a.G.edges[a.edge].path.total) this.nextEdge(a);
+      const q = this.agentPos(a, this.laneOf(a));
+      let yaw = Math.atan2(q.tx, q.tz);
+      if (a.mode === 'greet') yaw = Math.atan2(pl.x - q.x, pl.z - q.z);
+      a.root.position.set(q.x, MAP.roadHeight(q.x, q.z) + 0.15, q.z);
+      let d = yaw - a.root.rotation.y; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+      a.root.rotation.y += d * Math.min(1, dt * 6);
+      const dist = Math.hypot(q.x - cam.x, q.z - cam.z);
+      a.root.visible = dist < 160;
+      if (dist < 70) {
+        this.playA(a, a.mode === 'flee' ? (a.acts.Run ? 'Run' : 'Gallop') : a.mode === 'walk' ? 'Walk' : a.mode === 'greet' ? 'Idle_2' : (a.species === 'cat' ? 'Idle_Eating' : 'Idle'));
+        a.mixer.update(dt);
+      }
+    }
   }
 
   // Herumstehende Fahrräder (an Radständern) und Skateboards – die Figur kann aufsteigen
@@ -1204,9 +1325,12 @@ export class CityMode {
   buildLamps() {
     this.lamps = [];
     for (const rd of this.roadList) {
-      if (!['primary', 'tertiary', 'residential', 'living_street', 'pedestrian', 'unclassified', 'secondary'].includes(rd.t) || !rd.path) continue;
+      if (!rd.path || rd.deck || rd.id === 'hkstiege') continue;
+      const town = Math.abs(rd.p[0][0]) < 620 && rd.p[0][1] > -420 && rd.p[0][1] < 440;
+      if (!['primary', 'tertiary', 'residential', 'living_street', 'pedestrian', 'unclassified', 'secondary', 'service'].includes(rd.t) && !(town && ['footway', 'path', 'steps', 'cycleway'].includes(rd.t))) continue;
+      const spacing = ['primary', 'tertiary', 'secondary'].includes(rd.t) ? 18 : rd.t === 'service' ? 30 : 22;
       let side = 1;
-      for (let s0 = 8; s0 < rd.path.total - 4; s0 += 26) {
+      for (let s0 = 6; s0 < rd.path.total - 3; s0 += spacing) {
         const p = rd.path.at(s0), off = rd.w / 2 + 0.9;
         const x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
         if (this.blocked(x, z, 0.3)) { side = -side; continue; }
@@ -1375,7 +1499,7 @@ export class CityMode {
     let seed = 1;
     const winterOk = (k) => season !== 'winter' || ![0, 4].includes(k % P.PEOPLE_FILES.length); // im Winter keine kurzen Hosen/Kleider
     const person = () => { while (!winterOk(seed)) seed++; return P.makePerson(seed++, season); };
-    const count = this.quality === 'schnell' ? 30 : 60;
+    const count = this.quality === 'schnell' ? 40 : 80;
     // Fußgänger bevorzugt in der Altstadt starten
     const town = this.walkG.edges.map((e, i) => i).filter((i) => { const [x, z] = this.walkG.edges[i].p[0]; return Math.hypot(x + 60, z) < 330; });
     for (let i = 0; i < count; i++) {
@@ -1432,7 +1556,7 @@ export class CityMode {
 
   laneOf(a) {
     const e = a.G.edges[a.edge];
-    if (a.kind === 'walk') return e.w >= 5 ? (e.w / 2 - 0.6) * a.side : 0.3 * a.side;
+    if (a.kind === 'walk' || a.kind === 'animal') return e.w >= 5 ? (e.w / 2 + 1.1) * a.side : 0.3 * a.side; // auf dem Gehsteig
     if (a.kind === 'bike') return Math.max(0.6, e.w / 2 - 0.9);
     return e.w >= 6 ? e.w * 0.25 : 0.4;
   }
@@ -1686,6 +1810,7 @@ export class CityMode {
       if (this.envT <= 0) { this.envT = 10; this.applyEnvironment(); }
       this.updatePlayer(dt);
       this.updateAgents(dt);
+      this.updateAnimals(dt);
       this.updateTrain(dt);
       this.updateWorld(dt);
       this.autoT = (this.autoT || 0) + dt;

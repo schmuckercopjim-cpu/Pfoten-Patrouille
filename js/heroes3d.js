@@ -8,6 +8,13 @@ const SPEC = {
   piep: { height: 50, fur: 0x9b9ba3, light: 0xe7e2e2, dark: 0x6d6d75, nose: 0xf2a0b0, ear: 'round', tail: 'rat', snout: 0.15, head: 0.18, build: 0.82 },
 };
 export const isProcHero = (name) => name in SPEC;
+// Anpassungen je Figur (aus dem Menü „Figuren anpassen“): Fell, Uniform, Akzent, Mütze, Brille, Schal
+export const DEFAULT_CUSTOM = { outfit: 'uniform', jacket: 0x1f2f52, accent: 0xffd400, hat: 'cap', glasses: false, scarf: false, fur: null };
+let customs = {};
+export function setCustoms(c) { customs = c || {}; }
+export const customOf = (id) => ({ ...DEFAULT_CUSTOM, ...(customs[id] || {}) });
+export const customKey = (id) => (id in SPEC ? JSON.stringify(customOf(id)) : '');
+export const FUR_DEFAULT = Object.fromEntries(Object.entries({ bello: 0x9a6a3c, mieze: 0xf09a45, piep: 0x9b9ba3 }));
 export const heroHeight = (name) => SPEC[name].height;
 
 // ------------------------------------------------------------ Fell-Textur
@@ -35,19 +42,21 @@ function furTex(base, dark, stripes) {
   return t;
 }
 
-function vestTex() {
-  if (texCache.has('vest')) return texCache.get('vest');
+function vestTex(base = 0x1f3d7a, accent = 0xffe23a) {
+  const key = `vest_${base}_${accent}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const B0 = '#' + new THREE.Color(base).getHexString(), A0 = '#' + new THREE.Color(accent).getHexString();
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const g = c.getContext('2d');
-  g.fillStyle = '#1f3d7a'; g.fillRect(0, 0, 256, 64);
-  g.fillStyle = '#ffe23a'; g.fillRect(0, 24, 256, 9);
+  g.fillStyle = B0; g.fillRect(0, 0, 256, 64);
+  g.fillStyle = A0; g.fillRect(0, 24, 256, 9);
   g.fillStyle = '#dfe6ee'; g.fillRect(0, 26, 256, 5);
   // Rückenaufschrift (Rücken liegt bei u = 0.5)
-  g.fillStyle = '#ffe23a'; g.font = 'bold 13px Arial'; g.textAlign = 'center';
+  g.fillStyle = A0; g.font = 'bold 13px Arial'; g.textAlign = 'center';
   g.fillText('PATROUILLE', 128, 52);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  texCache.set('vest', t);
+  texCache.set(key, t);
   return t;
 }
 
@@ -82,8 +91,9 @@ function tube(points, r, m, rEnd) {
 }
 
 /** Baut die Figur (Höhe 1, schaut nach +z). Gibt Teile zum Animieren zurück. */
-function build(id) {
-  const s = SPEC[id];
+function build(id, cu = customOf(id)) {
+  const s0 = SPEC[id];
+  const s = { ...s0, fur: cu.fur ?? s0.fur, dark: cu.fur != null ? new THREE.Color(cu.fur).multiplyScalar(0.62).getHex() : s0.dark };
   const fur = mat(0xffffff, { map: furTex(s.fur, s.dark, s.stripes) });
   const light = mat(s.light), dark = mat(s.dark), nose = mat(s.nose, { roughness: 0.4 });
   const pink = mat(0xf3a7b5);
@@ -95,8 +105,11 @@ function build(id) {
   for (const side of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(side * 0.085 * B, 0.36, 0);
     const thigh = capsule(0.062 * B, 0.12, fur); thigh.position.y = -0.1; hip.add(thigh);
+    if (cu.outfit === 'uniform') { const tr = capsule(0.07 * B, 0.12, mat(new THREE.Color(cu.jacket).multiplyScalar(0.75).getHex(), { roughness: 0.8 })); tr.position.y = -0.1; hip.add(tr); }
     const knee = new THREE.Group(); knee.position.y = -0.19; hip.add(knee);
     const shin = capsule(0.05 * B, 0.08, fur); shin.position.y = -0.07; knee.add(shin);
+    if (cu.outfit === 'uniform') { const tr = capsule(0.058 * B, 0.07, mat(new THREE.Color(cu.jacket).multiplyScalar(0.75).getHex(), { roughness: 0.8 })); tr.position.y = -0.065; knee.add(tr);
+      const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.059 * B, 0.008, 4, 14), mat(cu.accent, { emissive: cu.accent, emissiveIntensity: 0.15 })); stripe.rotation.x = Math.PI / 2; stripe.position.y = -0.1; knee.add(stripe); }
     const paw = ball(0.065 * B, light, 1, 0.55, 1.45); paw.position.set(0, -0.15, 0.04); knee.add(paw);
     body.add(hip); legs.push({ hip, knee });
   }
@@ -104,19 +117,38 @@ function build(id) {
   const torso = new THREE.Group(); torso.position.y = 0.36; body.add(torso);
   const trunk = capsule(0.15 * B, 0.18, fur); trunk.position.y = 0.17; trunk.scale.set(1, 1, 0.85); torso.add(trunk);
   const belly = ball(0.12 * B, light, 0.9, 1.25, 0.6); belly.position.set(0, 0.14, 0.085 * B); torso.add(belly);
-  // Weste: offener Zylinder um den Rumpf, vorne offen
-  const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.158 * B, 0.165 * B, 0.21, 20, 1, true, Math.PI * 0.18, Math.PI * 1.64),
-    new THREE.MeshStandardMaterial({ map: vestTex(), roughness: 0.7, side: THREE.DoubleSide }));
-  vest.scale.z = 0.88; vest.position.y = 0.2; vest.castShadow = true; torso.add(vest);
-  const badge = new THREE.Mesh(new THREE.CircleGeometry(0.03, 6), mat(0xffd54a, { metalness: 0.7, roughness: 0.3, emissive: 0x332200 }));
-  badge.position.set(-0.075 * B, 0.25, 0.14 * B); badge.rotation.y = -0.45; torso.add(badge);
+  const jacketM = mat(cu.jacket, { roughness: 0.75 }), accentM = mat(cu.accent, { roughness: 0.5, emissive: cu.accent, emissiveIntensity: 0.12 });
+  const trouserM = mat(new THREE.Color(cu.jacket).multiplyScalar(0.75).getHex(), { roughness: 0.8 });
+  const gold = mat(0xffd54a, { metalness: 0.7, roughness: 0.3, emissive: 0x332200 });
+  const uniform = cu.outfit === 'uniform';
+  if (uniform) {
+    // Pfoten-Patrouille-Uniform: geschlossene Jacke mit Leuchtstreifen, Kragen, Gürtel, Abzeichen, Schulterklappen
+    const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.163 * B, 0.172 * B, 0.25, 20), new THREE.MeshStandardMaterial({ map: vestTex(cu.jacket, cu.accent), roughness: 0.75 }));
+    jacket.scale.z = 0.9; jacket.position.y = 0.19; torso.add(jacket);
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.168 * B, 0.014, 6, 20), mat(0x151515)); belt.rotation.x = Math.PI / 2; belt.scale.y = 0.9; belt.position.y = 0.075; torso.add(belt);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.01), gold); buckle.position.set(0, 0.075, 0.155 * B); torso.add(buckle);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.075 * B, 0.022, 6, 16), jacketM); collar.rotation.x = Math.PI / 2; collar.position.y = 0.32; torso.add(collar);
+    for (const k of [-1, 1]) { const ep = new THREE.Mesh(new THREE.BoxGeometry(0.07 * B, 0.015, 0.05), accentM); ep.position.set(k * 0.13 * B, 0.31, 0); ep.rotation.z = k * -0.25; torso.add(ep); }
+  } else {
+    const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.158 * B, 0.165 * B, 0.21, 20, 1, true, Math.PI * 0.18, Math.PI * 1.64),
+      new THREE.MeshStandardMaterial({ map: vestTex(cu.jacket, cu.accent), roughness: 0.7, side: THREE.DoubleSide }));
+    vest.scale.z = 0.88; vest.position.y = 0.2; torso.add(vest);
+  }
+  // Abzeichen: goldene Pfote
+  const badge = new THREE.Group();
+  const pad0 = new THREE.Mesh(new THREE.CircleGeometry(0.018, 10), gold); badge.add(pad0);
+  for (const [bx, by] of [[-0.018, 0.02], [-0.006, 0.027], [0.006, 0.027], [0.018, 0.02]]) { const t = new THREE.Mesh(new THREE.CircleGeometry(0.007, 8), gold); t.position.set(bx, by, 0); badge.add(t); }
+  badge.position.set(-0.075 * B, 0.25, 0.158 * B); badge.rotation.y = -0.45; torso.add(badge);
   // Arme (Drehpunkt an der Schulter)
   const arms = [];
   for (const side of [-1, 1]) {
     const sh = new THREE.Group(); sh.position.set(side * 0.16 * B, 0.29, 0); torso.add(sh);
     const up = capsule(0.045 * B, 0.1, fur); up.position.y = -0.07; sh.add(up);
+    if (cu.outfit === 'uniform') { const sl = capsule(0.052 * B, 0.1, mat(cu.jacket, { roughness: 0.75 })); sl.position.y = -0.07; sh.add(sl); }
     const el = new THREE.Group(); el.position.y = -0.14; sh.add(el);
     const lo = capsule(0.04 * B, 0.07, fur); lo.position.y = -0.05; el.add(lo);
+    if (cu.outfit === 'uniform') { const sl = capsule(0.047 * B, 0.06, mat(cu.jacket, { roughness: 0.75 })); sl.position.y = -0.04; el.add(sl);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.047 * B, 0.009, 4, 14), mat(cu.accent, { emissive: cu.accent, emissiveIntensity: 0.15 })); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.085; el.add(cuff); }
     const paw = ball(0.05 * B, light, 1, 0.9, 1.1); paw.position.y = -0.12; el.add(paw);
     sh.rotation.z = side * 0.12;
     arms.push({ sh, el, side });
@@ -155,6 +187,25 @@ function build(id) {
     }
   }
   if (id === 'bello') { const tongue = ball(s.head * 0.12, pink, 1, 0.4, 1.3); tongue.position.set(0, -s.head * 0.5, s.head * 1.05); head.add(tongue); }
+  // Dienstmütze mit Schirm, Leuchtband und Pfoten-Emblem
+  if (cu.hat === 'cap') {
+    const cap = new THREE.Group();
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(s.head * 0.95, s.head * 0.82, s.head * 0.45, 20), mat(cu.jacket, { roughness: 0.7 })); cap.add(crown);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(s.head * 0.84, s.head * 0.84, s.head * 0.12, 20), mat(cu.accent, { emissive: cu.accent, emissiveIntensity: 0.15 })); band.position.y = -s.head * 0.16; cap.add(band);
+    const visorM = new THREE.Mesh(new THREE.CylinderGeometry(s.head * 0.6, s.head * 0.6, s.head * 0.04, 20, 1, false, -Math.PI / 2, Math.PI), mat(0x111111, { roughness: 0.3 }));
+    visorM.position.set(0, -s.head * 0.22, s.head * 0.55); visorM.rotation.x = 0.18; cap.add(visorM);
+    const emb = new THREE.Mesh(new THREE.CircleGeometry(s.head * 0.12, 12), gold); emb.position.set(0, 0, s.head * 0.9); emb.rotation.x = -0.15; cap.add(emb);
+    cap.position.y = s.head * 0.92; cap.rotation.x = -0.12; cap.name = 'cap'; head.add(cap);
+  }
+  if (cu.glasses) {
+    const gl = mat(0x111111, { roughness: 0.2, metalness: 0.4 });
+    for (const k of [-1, 1]) { const lens = new THREE.Mesh(new THREE.CylinderGeometry(s.head * 0.22, s.head * 0.22, 0.01, 14), gl); lens.rotation.x = Math.PI / 2; lens.position.set(k * s.head * 0.38, s.head * 0.15, s.head * 1.0); head.add(lens); }
+    const br = new THREE.Mesh(new THREE.BoxGeometry(s.head * 0.35, 0.008, 0.008), gl); br.position.set(0, s.head * 0.18, s.head * 1.0); head.add(br);
+  }
+  if (cu.scarf) {
+    const sc = new THREE.Mesh(new THREE.TorusGeometry(0.085 * B, 0.03, 8, 16), mat(0xd63031, { roughness: 0.95 })); sc.rotation.x = Math.PI / 2; sc.position.y = 0.33; torso.add(sc);
+    const tail2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.02), mat(0xd63031, { roughness: 0.95 })); tail2.position.set(0.05, 0.27, 0.13 * B); tail2.rotation.z = 0.2; torso.add(tail2);
+  }
   // Schwanz
   const tailRoot = new THREE.Group(); tailRoot.position.set(0, 0.06, -0.12 * B); torso.add(tailRoot);
   let tail;
@@ -250,7 +301,7 @@ export function heroInstance(id, opts = {}) {
     setTime(key, phase) { state = key; parts.cur = null; t = phase * Math.PI * 2; pose(parts, state, t, 1); },
     dispose() {},
     /** Helm und Schoner an/aus */
-    setGear(on) { parts.gearParts.forEach((g) => { g.visible = on; }); },
+    setGear(on) { parts.gearParts.forEach((g) => { g.visible = on; }); const c = parts.head.getObjectByName('cap'); if (c) c.visible = !on; },
     parts,
   };
   api.setTime('idle', 0);

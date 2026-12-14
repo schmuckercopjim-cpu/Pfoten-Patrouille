@@ -6,7 +6,7 @@
 //
 // WICHTIG bei jeder Änderung am Spiel: VERSION erhöhen (gleich wie in js/config.js)
 // und neue Dateien unten in FILES eintragen.
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 const CACHE = 'pfoten-patrouille-3d-' + VERSION;
 const SFX = ['jump', 'jump2', 'coin', 'star', 'key', 'door', 'stomp', 'hit', 'hurt', 'bark', 'meow', 'squeak', 'sniff', 'click',
   'checkpoint', 'splash', 'boing', 'boss_hit', 'boss_roar', 'shoot', 'step', 'decoy', 'whoosh', 'page', 'thunder', 'secret', 'fanfare', 'pop'];
@@ -39,6 +39,8 @@ const FILES = [
   'js/city/vehicles.js',
   'js/city/buildings.js',
   'js/city/props.js',
+  'assets/models/animals/shiba.glb',
+  'assets/models/animals/cat.glb',
   ...["barrel.glb", "bench_1.glb", "birchtree_1.glb", "birchtree_2.glb", "birchtree_autumn_1.glb", "birchtree_autumn_2.glb", "birchtree_snow_1.glb", "birchtree_snow_2.glb", "bush_1.glb", "bush_2.glb", "bush_snow_1.glb", "commontree_3.glb", "commontree_4.glb", "commontree_5.glb", "commontree_autumn_3.glb", "commontree_autumn_4.glb", "commontree_autumn_5.glb", "commontree_snow_3.glb", "commontree_snow_4.glb", "commontree_snow_5.glb", "flowers.glb", "gazebo.glb", "marketstand_1.glb", "marketstand_2.glb", "pinetree_1.glb", "pinetree_2.glb", "pinetree_snow_1.glb", "pinetree_snow_2.glb", "plant_1.glb", "plant_3.glb", "trashcan.glb"].map((m) => `assets/models/city/${m}`),
   'assets/city/klosterneuburg.json',
   'js/three/three.module.js',

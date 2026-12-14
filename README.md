@@ -159,3 +159,8 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 ## Neu in 2.6
 - In der ganzen Stadt stehen vereinzelt Fahrräder, Dreiräder, Scooter und Skateboards (plus Radständer an den Plätzen) – alle fahrbar (blauer Knopf / Taste F).
 - Beim Fahren tragen die Helden automatisch Helm sowie Knie- und Ellbogenschoner; auch die Radfahrer in der Stadt fahren mit Helm.
+
+## Neu in 2.7
+- **Figuren anpassen** (Hauptmenü): Uniform oder Weste, Jacken- und Leuchtstreifen-Farbe, Fellfarbe, Dienstmütze, Sonnenbrille, Schal – je Spieler gespeichert, gilt im Jump'n'Run, in der Stadt und in den Menüs.
+- Volle Pfoten-Patrouille-Uniform: Jacke mit Leuchtstreifen, Hose, Gürtel, Schulterklappen, goldenes Pfoten-Abzeichen, Dienstmütze (beim Fahren durch den Helm ersetzt).
+- Stadt: deutlich mehr Straßenbeleuchtung (auch an Fußwegen), 10 echte Lichter um die Figur; ~440 blaue Hausnummern-Tafeln aus den OSM-Adressen; 80 Fußgänger auf den Gehsteigen; streunende Hunde und Katzen (Katzen laufen weg, Hunde kommen schnuppern); Stift mit weniger, größeren Fenstern.

@@ -6,6 +6,7 @@ import * as audio from './audio.js';
 import * as store from './storage.js';
 import { Intro } from './intro.js';
 import { CityMode, loadCityData } from './city/city.js';
+import * as H from './heroes3d.js';
 import { Game3D } from './game3d/game3d.js';
 import * as M from './assets3d.js';
 
@@ -120,6 +121,7 @@ function nameDialog(title, value, onOk, extra = '') {
 function choosePlayer(id) {
   store.selectProfile(id);
   audio.applyVolumes();
+  applyCustoms();
   const d = store.get();
   if (!d.introSeen && !d.resume) showIntro(false); else showMenu();
 }
@@ -146,6 +148,7 @@ function showMenu() {
       <button class="btn orange" data-a="adventure">ABENTEUER</button>
       <button class="btn blue" data-a="levels">LEVEL AUSWÄHLEN</button>
       <button class="btn purple" data-a="heroes">CHARAKTERE</button>
+      <button class="btn orange" data-a="custom">FIGUREN ANPASSEN</button>
       <button class="btn red" data-a="story">GESCHICHTE</button>
       <button class="btn grey" data-a="settings">EINSTELLUNGEN</button>
     </div>
@@ -380,6 +383,62 @@ async function startGame(id, resume = false) {
   game.start();
 }
 
+// ------------------------------------------------------------ Figuren anpassen
+const CUSTOM_OPTS = {
+  jacket: [['Dunkelblau', 0x1f2f52], ['Schwarz', 0x1b1b1f], ['Waldgrün', 0x1f4d33], ['Rot', 0x9b1d20], ['Lila', 0x4b2a7b], ['Himmelblau', 0x2e86de], ['Grau', 0x5c636a]],
+  accent: [['Gelb', 0xffd400], ['Orange', 0xff7a1a], ['Grün', 0x39d353], ['Pink', 0xff5fa2], ['Weiß', 0xf4f4f4], ['Türkis', 0x1dd3c4]],
+  fur: [['Original', null], ['Braun', 0x8a5a32], ['Schwarz', 0x2a2522], ['Weiß', 0xf1ede6], ['Grau', 0x8d8f96], ['Rotbraun', 0xb5562a], ['Creme', 0xe8d2a6], ['Gold', 0xd9a441]],
+};
+let customHero = null, customYaw = 0.5;
+function applyCustoms() { H.setCustoms(store.get().custom || {}); }
+function showCustom() {
+  const d = store.get();
+  if (!customHero || !d.unlockedHeroes.includes(customHero)) customHero = d.selectedHero;
+  const cu = H.customOf(customHero);
+  const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+  const sw = (key) => CUSTOM_OPTS[key].map(([name, v]) => `<button class="swatch ${cu[key] === v ? 'on' : ''}" title="${name}" data-cust="${key}" data-val="${v}" style="background:${v == null ? `linear-gradient(135deg, ${hex(H.FUR_DEFAULT[customHero])} 50%, #fff 50%)` : hex(v)}"></button>`).join('');
+  const tg = (key, label, on) => `<button class="${on ? 'on' : ''}" data-ctog="${key}">${label}</button>`;
+  const el = $('#s-custom');
+  el.innerHTML = `<button class="btn back" data-a="menu">◀ ZURÜCK</button><h1 class="title">FIGUREN ANPASSEN</h1>
+    <div class="custom-tabs">${HERO_IDS.map((id) => `<button class="${id === customHero ? 'on' : ''}" data-chero="${id}" ${d.unlockedHeroes.includes(id) ? '' : 'disabled'}>${HEROES[id].name}${d.unlockedHeroes.includes(id) ? '' : ' 🔒'}</button>`).join('')}</div>
+    <div class="custom-wrap">
+      <div class="custom-preview"><div class="pic"></div><div class="rot-btns"><button class="btn small blue" data-crot="-1">⟲</button><button class="btn small blue" data-crot="1">⟳</button></div></div>
+      <div class="custom-opts">
+        <h3>Kleidung</h3><div class="toggles">${tg('outfit', '👮 Uniform', cu.outfit === 'uniform')}${tg('vest', '🦺 Nur Weste', cu.outfit === 'vest')}</div>
+        <h3>Jacken-Farbe</h3><div class="swatches">${sw('jacket')}</div>
+        <h3>Leuchtstreifen</h3><div class="swatches">${sw('accent')}</div>
+        <h3>Fell</h3><div class="swatches">${sw('fur')}</div>
+        <h3>Extras</h3><div class="toggles">${tg('hat', '🧢 Dienstmütze', cu.hat === 'cap')}${tg('glasses', '🕶️ Sonnenbrille', cu.glasses)}${tg('scarf', '🧣 Schal', cu.scarf)}</div>
+        <p style="margin-top:12px"><button class="btn small grey" data-creset="1">Zurücksetzen</button></p>
+      </div>
+    </div>`;
+  const pic = el.querySelector('.pic');
+  const t = M.portrait(customHero, 'cheer', 0, 1, 150, 170, customYaw);
+  if (t) { const c = A.toCanvas(t, 1.7); pic.appendChild(c); }
+  show('custom');
+}
+function setCustom(fn) {
+  store.update((d) => { d.custom = d.custom || {}; d.custom[customHero] = { ...(d.custom[customHero] || {}) }; fn(d.custom[customHero]); });
+  applyCustoms();
+  showCustom();
+}
+$('#s-custom').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-cust],[data-ctog],[data-chero],[data-crot],[data-creset]');
+  if (!t) return;
+  audio.play('click');
+  if (t.dataset.chero) { customHero = t.dataset.chero; showCustom(); return; }
+  if (t.dataset.crot) { customYaw += Number(t.dataset.crot) * 0.8; showCustom(); return; }
+  if (t.dataset.creset) { store.update((d) => { if (d.custom) delete d.custom[customHero]; }); applyCustoms(); showCustom(); return; }
+  if (t.dataset.cust) { const k = t.dataset.cust, v = t.dataset.val === 'null' ? null : Number(t.dataset.val); setCustom((c) => { c[k] = v; }); return; }
+  const k = t.dataset.ctog;
+  setCustom((c) => {
+    const cur = H.customOf(customHero);
+    if (k === 'outfit') c.outfit = 'uniform'; else if (k === 'vest') c.outfit = 'vest';
+    else if (k === 'hat') c.hat = cur.hat === 'cap' ? 'none' : 'cap';
+    else c[k] = !cur[k];
+  });
+});
+
 // ------------------------------------------------------------ Stadt erkunden (freie 3D-Welt)
 async function startCity() {
   stopGame();
@@ -542,6 +601,7 @@ document.addEventListener('click', async (e) => {
     case 'book': showAdventure(+t.dataset.book); break;
     case 'levels': showLevels(); break;
     case 'heroes': showHeroes(); break;
+    case 'custom': showCustom(); break;
     case 'story': showIntro(true); break;
     case 'settings': showSettings(); break;
     case 'menu': showMenu(); break;
@@ -625,6 +685,7 @@ async function boot() {
     if (bar) bar.style.width = '100%';
     setTimeout(() => M.preload(['walker', 'jumper', 'flyer', 'shooter', 'brummbaron']), 300);
     const ENEMY_ANIM = { walker: 'move', jumper: 'move', flyer: 'move', shooter: 'idle' };
+    applyCustoms();
     A.setProviders({
       hero: (id, anim, frame, n, w, h) => M.portrait(id, anim, frame, n, w, h),
       enemy: (kind, frame, w, h) => (M.loaded(kind) ? M.portrait(kind, ENEMY_ANIM[kind] || 'idle', frame, 2, w, h, 0.5) : null),

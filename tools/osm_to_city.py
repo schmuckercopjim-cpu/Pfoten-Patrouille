@@ -96,6 +96,7 @@ def building(pts, holes, t, name_hint=None):
     if t.get('name') or name_hint: out['name'] = t.get('name') or name_hint
     if kind == 'roof' or t.get('building') == 'roof': out['open'] = 1
     if OLD(cx, cz): out['old'] = 1
+    if t.get('addr:housenumber'): out['hn'] = t['addr:housenumber']; out['st'] = t.get('addr:street', '')
     return out
 
 buildings, parts = [], []
@@ -249,7 +250,8 @@ for i, t in ntags.items():
     if t.get('amenity') == 'bench': k = 'bench'
     if k and inside(nodes[i]): pois.append(dict(k=k, name=t.get('name', ''), x=nodes[i][0], z=nodes[i][1]))
 
-out = dict(attribution='Kartendaten © OpenStreetMap-Mitwirkende (ODbL)', origin=dict(lat=LAT0, lon=LON0), bounds=bounds,
+addr = [dict(hn=t['addr:housenumber'], st=t.get('addr:street', ''), x=nodes[i][0], z=nodes[i][1]) for i, t in ntags.items() if 'addr:housenumber' in t and inside(nodes[i])]
+out = dict(addr=addr, attribution='Kartendaten © OpenStreetMap-Mitwirkende (ODbL)', origin=dict(lat=LAT0, lon=LON0), bounds=bounds,
            buildings=buildings, roads=roads, areas=areas, barriers=barriers, drive=graph(DRIVE), walk=graph(WALK),
            rails=rails, train=train, creek=creek, trees=trees, pois=pois)
 json.dump(out, open(dst, 'w'), separators=(',', ':'), ensure_ascii=False)

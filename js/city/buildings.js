@@ -3,7 +3,7 @@
 import * as THREE from '../three/three.module.js';
 
 const BAY = 3.4, FLOOR = 3.3;          // Fensterachse / Geschoßhöhe in Metern
-const SCALE = { baroque: [3.9, 4.8] };   // Stift: breitere Achsen, höhere Geschoße
+const SCALE = { baroque: [6.2, 5.3] };   // Stift: breitere Achsen, höhere Geschoße
 const TEX_BAYS = 4, TEX_FLOORS = 4;    // die Textur zeigt 4 × 4 Fenster
 const CELL = 400;
 

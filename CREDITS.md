@@ -41,3 +41,6 @@ dieses Spiel erstellt. Die Wahrzeichen sind vereinfacht nachgebaut, nicht maßst
 
 ## Bepflanzung & Stadtmöbel
 - Quaternius (CC0): Nature Pack (Bäume, Birken, Kiefern, Büsche, Blumen, Pflanzen – mit Herbst- und Schnee-Varianten), Medieval Village Pack (Bank, Marktstände, Pavillon, Fass), Survival Pack (Mistkübel) – über https://github.com/trebeljahr/quaternius-showcase → `assets/models/city/`
+
+## Tiere
+- Quaternius (CC0): Shiba Inu (Ultimate Animated Animal Pack) und Katze (Animated Animals) → `assets/models/animals/`

@@ -3,7 +3,7 @@ import * as THREE from './three/three.module.js';
 import { GLTFLoader } from './three/GLTFLoader.js';
 import { MeshoptDecoder } from './three/meshopt_decoder.module.js';
 import { clone as skeletonClone } from './three/SkeletonUtils.js';
-import { isProcHero, heroInstance } from './heroes3d.js';
+import { isProcHero, heroInstance, customKey } from './heroes3d.js';
 
 /**
  * height = Zielhöhe in Spieleinheiten (1 Kachel = 48), turn = Drehung, damit das Modell nach +x schaut.
@@ -147,7 +147,7 @@ function portraitRenderer() {
  * w/h in Punkten wie bei art.js.
  */
 export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h = 118, yaw = 0.55) {
-  const key = `${name}_${anim}_${frame}_${w}x${h}_${yaw}`;
+  const key = `${name}_${anim}_${frame}_${w}x${h}_${yaw}_${customKey(name)}`;
   if (portraitCache.has(key)) return portraitCache.get(key);
   const c = cache.get(name);
   if (!c && !isProcHero(name)) { if (MODELS[name] && !loading.has(name)) { loading.add(name); loadOne(name); } return null; }
