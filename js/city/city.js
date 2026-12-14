@@ -560,8 +560,9 @@ export class CityMode {
       walk: new THREE.MeshStandardMaterial({ map: pavingTex('#b9b3a8'), roughness: 0.9, ...po(-3) }),
       path: new THREE.MeshStandardMaterial({ color: 0xb8a588, map: plain, roughness: 1, ...po(-3) }),
       curb: new THREE.MeshStandardMaterial({ map: pavingTex('#b4aea3'), roughness: 0.9, ...po(-1) }),
+      sett: new THREE.MeshStandardMaterial({ map: fanTex(), roughness: 0.8, ...po(-4) }),
     };
-    const geos = { main: [], minor: [], walk: [], path: [], curb: [] };
+    const geos = { main: [], minor: [], walk: [], path: [], curb: [], sett: [] };
     const yFor = (rd) => {
       if (!rd.bridge) return null;
       const a = rd.p[0], b = rd.p[rd.p.length - 1];
@@ -577,11 +578,17 @@ export class CityMode {
       let yf = yFor(rd);
       if (!yf && rd.name === 'Hundskehle') yf = (x, z) => MAP.roadHeight(x, z, true) + 0.18;
       if (['Rathausplatz', 'Stadtplatz', 'Stiftsplatz', 'Niedermarkt'].includes(rd.name) && ['residential', 'tertiary', 'service', 'pedestrian'].includes(t)) { geos.walk.push(stripGeometry(path, rd.w + 2, 0.18, (rd.w + 2) / 2, 3, yf)); continue; }
-      if (['primary', 'secondary', 'tertiary', 'primary_link'].includes(t)) {
-        geos.curb.push(stripGeometry(path, rd.w + 4.5, 0.1, 4, 3, yf && ((x, z) => yf(x, z) - 0.05)));
+      const sf = rd.sf || '';
+      const sett = ['sett', 'pebblestone', 'cobblestone', 'unhewn_cobblestone'].includes(sf), gravel = ['fine_gravel', 'gravel', 'compacted', 'ground', 'dirt', 'clay', 'sand'].includes(sf);
+      const curbOk = rd.sw !== 'no';
+      if (['primary', 'secondary', 'tertiary', 'primary_link', 'residential', 'unclassified', 'service', 'living_street'].includes(t) && (sett || gravel || sf === 'paving_stones')) {
+        if (curbOk && t !== 'service') geos.curb.push(stripGeometry(path, rd.w + 3, 0.1, 3, 3, yf && ((x, z) => yf(x, z) - 0.05)));
+        (sett ? geos.sett : gravel ? geos.path : geos.walk).push(stripGeometry(path, rd.w, 0.18, sett ? rd.w / 3.5 : rd.w / 2, sett ? 3.5 : 3, yf));
+      } else if (['primary', 'secondary', 'tertiary', 'primary_link'].includes(t)) {
+        if (curbOk) geos.curb.push(stripGeometry(path, rd.w + 4.5, 0.1, 4, 3, yf && ((x, z) => yf(x, z) - 0.05)));
         geos.main.push(stripGeometry(path, rd.w, 0.18, 1, 12, yf));
       } else if (['residential', 'unclassified', 'service', 'living_street'].includes(t)) {
-        if (t !== 'service') geos.curb.push(stripGeometry(path, rd.w + 3, 0.1, 3, 3, yf && ((x, z) => yf(x, z) - 0.05)));
+        if (t !== 'service' && curbOk) geos.curb.push(stripGeometry(path, rd.w + 3, 0.1, 3, 3, yf && ((x, z) => yf(x, z) - 0.05)));
         geos.minor.push(stripGeometry(path, rd.w, 0.18, 1, 8, yf));
       } else if (['pedestrian', 'footway', 'steps', 'cycleway'].includes(t)) geos.walk.push(stripGeometry(path, rd.w, 0.14, rd.w / 2, 3, yf));
       else geos.path.push(stripGeometry(path, rd.w, 0.12, 1, 6, yf));
@@ -591,6 +598,100 @@ export class CityMode {
       const m = new THREE.Mesh(mergeGeometries(list), this.roadMats[k]); m.receiveShadow = true; this.scene.add(m);
     }
     this.buildBridges();
+    this.buildStreetDetails();
+  }
+
+  // ------------------------------------------------------------ Verkehrseinrichtungen & Straßenmöbel aus OpenStreetMap
+  roadOfNode(id, x, z) {
+    const drive = ['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'service', 'primary_link'];
+    let best = null, bd = Infinity;
+    for (const rd of this.roadList) {
+      if (!drive.includes(rd.t) || !rd.path) continue;
+      const d = rd.nodes?.includes(id) ? 0 : MAP.distToPolyline(x, z, rd.p);
+      if (d < bd) { bd = d; best = rd; }
+    }
+    if (!best || bd > 4) return null;
+    let bs = 0, bdd = Infinity;
+    for (let s0 = 0; s0 <= best.path.total; s0 += 1) { const q = best.path.at(s0), d = Math.hypot(q.x - x, q.z - z); if (d < bdd) { bdd = d; bs = s0; } }
+    return { rd: best, p: best.path.at(bs) };
+  }
+
+  buildStreetDetails() {
+    const F = this.data.furn || [];
+    const deco = new THREE.Group();
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o });
+    const mats = { grey: M(0x6b7177, { metalness: 0.5 }), dark: M(0x2c3136, { metalness: 0.5 }), red: M(0xc62828), yellow: M(0xf7c600), green: M(0x2e7d32), white: M(0xf2f2f2), blue: M(0x1f4aa0), wood: M(0x8a5a3a) };
+    const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; deco.add(m); return m; };
+    // Zebrastreifen
+    const zebraTex = canvasTex(128, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(245,245,245,0.95)'; for (let x = 4; x < w; x += 16) g.fillRect(x, 0, 8, h); });
+    const zebraMat = new THREE.MeshStandardMaterial({ map: zebraTex, transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8, depthWrite: false });
+    this.signals = [];
+    const zebras = [];
+    for (const f of F) {
+      if (f.k !== 'crossing' && f.k !== 'signals') continue;
+      const hit = this.roadOfNode(f.id, f.x, f.z);
+      if (!hit) continue;
+      const { rd, p } = hit, y = MAP.roadHeight(p.x, p.z, rd.name === 'Hundskehle') + 0.2;
+      if (f.k === 'crossing' && f.c !== 'no' && f.c !== 'unmarked') {
+        const g = new THREE.PlaneGeometry(rd.w, 3.2); g.rotateX(-Math.PI / 2); g.rotateY(Math.atan2(p.tx, p.tz)); g.translate(p.x, y, p.z); zebras.push(g);
+      }
+      if (f.k === 'signals' || f.c === 'traffic_signals') {
+        // Ampeln an beiden Straßenseiten
+        for (const side of [-1, 1]) {
+          const ox = -p.tz * side * (rd.w / 2 + 0.7), oz = p.tx * side * (rd.w / 2 + 0.7), x = p.x + ox, z = p.z + oz, gy = MAP.surface(x, z);
+          add(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 8), mats.dark, x, gy + 1.6, z);
+          const head = add(new THREE.BoxGeometry(0.32, 0.9, 0.25), mats.dark, x, gy + 3.0, z, Math.atan2(p.tx * side, p.tz * side) + (side > 0 ? Math.PI : 0));
+          const lights = ['red', 'yellow', 'green'].map((c, i) => { const mm = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: { red: 0xff2a1a, yellow: 0xffb000, green: 0x22dd55 }[c], emissiveIntensity: 0 }); const l = new THREE.Mesh(new THREE.CircleGeometry(0.09, 12), mm); l.position.set(0, 0.28 - i * 0.28, 0.13); head.add(l); const back = l.clone(); back.rotation.y = Math.PI; back.position.z = -0.13; head.add(back); return mm; });
+          this.addCircle(x, z, 0.15, gy + 3.3);
+          this.signals.push({ x: p.x, z: p.z, tx: p.tx, tz: p.tz, lights, phase: (this.signals.length >> 1) * 7 % 30 });
+        }
+      }
+    }
+    if (zebras.length) { const m = new THREE.Mesh(mergeGeometries(zebras), zebraMat); m.receiveShadow = true; this.scene.add(m); }
+    // weitere Möbel an ihren echten Orten
+    const posterTex = canvasTex(256, 128, (g, w, h) => { const cols = ['#e74c3c', '#f1c40f', '#3498db', '#2ecc71', '#9b59b6', '#e67e22', '#ecf0f1']; for (let x = 0; x < w; x += 40) { g.fillStyle = cols[(Math.random() * cols.length) | 0]; g.fillRect(x, 0, 40, h); g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(x + 6, 20 + Math.random() * 40, 28, 10); g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x + 6, 70 + Math.random() * 30, 28, 6); } });
+    for (const f of F) {
+      const x = f.x, z = f.z, gy = height(x, z);
+      if (this.blocked(x, z, 0.3) && !['lamp', 'bench', 'bin'].includes(f.k)) continue;
+      switch (f.k) {
+        case 'bin': add(new THREE.CylinderGeometry(0.22, 0.2, 0.7, 10), mats.green, x, gy + 0.6, z); add(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), mats.dark, x, gy + 0.45, z - 0.25); this.addCircle(x, z, 0.25, gy + 1); break;
+        case 'hydrant': add(new THREE.CylinderGeometry(0.12, 0.14, 0.8, 10), mats.red, x, gy + 0.4, z); add(new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mats.red, x, gy + 0.8, z); this.addCircle(x, z, 0.18, gy + 1); break;
+        case 'bollard': add(new THREE.CylinderGeometry(0.07, 0.08, 0.9, 8), mats.dark, x, gy + 0.45, z); this.addCircle(x, z, 0.1, gy + 1); break;
+        case 'water': add(new THREE.CylinderGeometry(0.15, 0.2, 1.0, 10), mats.grey, x, gy + 0.5, z); add(new THREE.CylinderGeometry(0.22, 0.12, 0.12, 12), mats.grey, x, gy + 1.05, z); this.addCircle(x, z, 0.25, gy + 1.2); break;
+        case 'litfass': { add(new THREE.CylinderGeometry(0.65, 0.65, 2.6, 20), new THREE.MeshStandardMaterial({ map: posterTex, roughness: 0.8 }), x, gy + 1.5, z); add(new THREE.CylinderGeometry(0.72, 0.72, 0.15, 20), mats.green, x, gy + 2.85, z); add(new THREE.SphereGeometry(0.55, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), mats.green, x, gy + 2.9, z); add(new THREE.CylinderGeometry(0.72, 0.72, 0.2, 20), mats.green, x, gy + 0.1, z); this.addCircle(x, z, 0.75, gy + 3.4); break; }
+        case 'postbox': add(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), mats.grey, x, gy + 0.55, z); add(new THREE.BoxGeometry(0.4, 0.5, 0.28), mats.yellow, x, gy + 1.3, z); this.addCircle(x, z, 0.25, gy + 1.6); break;
+        case 'phone': add(new THREE.BoxGeometry(0.9, 2.3, 0.9), new THREE.MeshStandardMaterial({ color: 0xd9dde0, transparent: true, opacity: 0.6, roughness: 0.2 }), x, gy + 1.15, z); add(new THREE.BoxGeometry(0.95, 0.12, 0.95), mats.blue, x, gy + 2.35, z); this.addCircle(x, z, 0.55, gy + 2.4); break;
+        case 'picnic': { add(new THREE.BoxGeometry(1.8, 0.06, 0.8), mats.wood, x, gy + 0.75, z); for (const k of [-1, 1]) add(new THREE.BoxGeometry(1.8, 0.05, 0.3), mats.wood, x, gy + 0.45, z + k * 0.65); this.addCircle(x, z, 0.9, gy + 0.8); break; }
+        case 'recycling': ['#2e7d32', '#1565c0', '#f9a825', '#c62828'].forEach((c, i) => { add(new THREE.BoxGeometry(1.1, 1.4, 1.1), M(new THREE.Color(c).getHex()), x + (i - 1.5) * 1.2, gy + 0.7, z); }); this.addCircle(x, z, 2.4, gy + 1.5); break;
+        case 'busstop': {
+          add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 6), mats.grey, x, gy + 1.3, z);
+          const sign = this.signMesh('H', 0.5, 0.5, '#f7c600', '#2e7d32', x, gy + 2.55, z); deco.add(sign);
+          if (f.name) { const n = this.signMesh(f.name.replace('Klosterneuburg ', ''), 1.6, 0.28, '#ffffff', '#1f3b70', x, gy + 2.1, z); deco.add(n); }
+          this.addCircle(x, z, 0.1, gy + 2.8); break;
+        }
+        case 'stop': case 'giveway': {
+          add(new THREE.CylinderGeometry(0.035, 0.035, 2.2, 6), mats.grey, x, gy + 1.1, z);
+          const geo = f.k === 'stop' ? new THREE.CylinderGeometry(0.3, 0.3, 0.03, 8) : new THREE.CylinderGeometry(0.35, 0.35, 0.03, 3);
+          const sg = add(geo, f.k === 'stop' ? mats.red : mats.white, x, gy + 2.2, z); sg.rotation.x = Math.PI / 2; if (f.k === 'giveway') sg.rotation.z = Math.PI;
+          this.addCircle(x, z, 0.08, gy + 2.5); break;
+        }
+        default: break;
+      }
+    }
+    this.scene.add(mergeStatic(deco));
+  }
+
+  /** Ampelphasen: grün 14 s, gelb 3 s, rot 15 s (gegenüberliegende Seiten gleich) */
+  updateSignals(dt) {
+    if (!this.signals?.length) return;
+    this.sigT = (this.sigT || 0) + dt;
+    for (const sg of this.signals) {
+      const t = (this.sigT + sg.phase) % 32;
+      sg.state = t < 14 ? 'green' : t < 17 ? 'yellow' : 'red';
+      sg.lights[0].emissiveIntensity = sg.state === 'red' ? 2.2 : 0;
+      sg.lights[1].emissiveIntensity = sg.state === 'yellow' ? 2.2 : 0;
+      sg.lights[2].emissiveIntensity = sg.state === 'green' ? 2.2 : 0;
+    }
   }
 
   // Brücken: über den Kierlingbach (überall, wo eine Straße oder ein Weg ihn kreuzt) und die Hundskehlbrücke
@@ -999,6 +1100,8 @@ export class CityMode {
         if (this.free(x, z, 1)) bushes.push({ x, y: height(x, z) - 0.1, z, rot: rnd() * 6, s: range(0.9, 1.3), v: i });
       }
     }
+    // Bänke an ihren echten Orten (OSM)
+    for (const f of this.data.furn || []) if (f.k === 'bench' && !this.blocked(f.x, f.z, 0.4)) { furn.bench.push({ x: f.x, y: height(f.x, f.z), z: f.z, rot: rnd() * 6, s: 1 }); this.addCircle(f.x, f.z, 0.7, height(f.x, f.z) + 1.2); }
     // Parkbänke entlang der Wege in Parks
     const parks = this.data.areas.filter((a2) => a2.k === 'park' && a2.bb);
     for (const rd of this.roadList) {
@@ -1078,6 +1181,13 @@ export class CityMode {
       group.add(body, lights);
     }
     for (const sp of spots) this.addBox(sp.x, sp.z, 0.95, 2.2, -sp.yaw, height(sp.x, sp.z) + 1.6);
+    // Parklücken-Markierung (in der Kurzparkzone der Innenstadt blau, sonst weiß)
+    const lines = { blue: [], white: [] };
+    for (const sp of spots) {
+      const c = Math.sin(sp.yaw), cz = Math.cos(sp.yaw), y = MAP.surface(sp.x, sp.z) + 0.21, col = Math.hypot(sp.x + 100, sp.z) < 330 ? 'blue' : 'white';
+      for (const e of [-2.8, 2.8]) { const g = new THREE.PlaneGeometry(2.1, 0.1); g.rotateX(-Math.PI / 2); g.rotateY(sp.yaw); g.translate(sp.x + c * e, y, sp.z + cz * e); lines[col].push(g); }
+    }
+    for (const [col, list] of Object.entries(lines)) if (list.length) group.add(new THREE.Mesh(mergeGeometries(list), new THREE.MeshBasicMaterial({ color: col === 'blue' ? 0x2a6fd6 : 0xf2f2f2, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 })));
     this.scene.add(group);
     this.parked = { group, spots };
   }
@@ -1237,10 +1347,21 @@ export class CityMode {
       return g;
     };
     const make = (type) => type === 'bike' ? V.bike((rnd() * 4) | 0, false).root : type === 'trike' ? trike() : type === 'scooter' ? scooter() : skate();
+    // Radabstellplätze an ihren echten Orten (OSM) mit 1–3 Rädern
+    for (const f of this.data.furn || []) {
+      if (f.k !== 'bikepark' || !this.free(f.x, f.z, 0.5)) continue;
+      const n = 1 + ((rnd() * 2) | 0);
+      for (let k = 0; k < n; k++) {
+        const x = f.x + k * 0.8, z = f.z, y = height(x, z);
+        const rack = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.025, 6, 14, Math.PI), rackMat); rack.position.set(x, y, z + 0.2); rack.rotation.y = Math.PI / 2; this.scene.add(rack);
+        const obj = V.bike((rnd() * 4) | 0, false).root; obj.position.set(x, y + 0.05, z); this.scene.add(obj);
+        this.rideables.push({ type: 'bike', obj, free: true });
+      }
+    }
     // vereinzelt in der ganzen Stadt: an Gehwegen, in Parks, vor Häusern
     const kinds = ['bike', 'bike', 'trike', 'scooter', 'scooter', 'skate', 'skate'];
     const walkEdges = this.walkG.edges.filter((e) => e.path.total > 15);
-    const count = this.quality === 'schnell' ? 28 : 48;
+    const count = this.quality === 'schnell' ? 18 : 30;
     for (let i = 0, tries = 0; i < count && tries < count * 20; tries++) {
       const e = walkEdges[(rnd() * walkEdges.length) | 0], p = e.path.at(rnd() * e.path.total), side = rnd() < 0.5 ? -1 : 1, off = e.w / 2 + 0.9;
       const x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
@@ -1338,6 +1459,7 @@ export class CityMode {
         side = -side;
       }
     }
+    for (const f of this.data.furn || []) if (f.k === 'lamp' && !this.lamps.some((l) => Math.hypot(l.x - f.x, l.z - f.z) < 6)) this.lamps.push({ x: f.x, z: f.z, y: height(f.x, f.z), yaw: 0 });
     const pole = new THREE.CylinderGeometry(0.07, 0.1, 5, 6); pole.translate(0, 2.5, 0);
     const head = new THREE.BoxGeometry(0.5, 0.18, 0.35); head.translate(0, 5, 0.45);
     const arm = new THREE.BoxGeometry(0.06, 0.06, 0.6); arm.translate(0, 5.05, 0.25);
@@ -1573,6 +1695,7 @@ export class CityMode {
         if (ahead > 0 && ahead < dist && side < 1.8) target = Math.min(target, Math.max(0, (ahead - a.len / 2 - 2.5) * 1.2));
       };
       if (this.riding !== a) check(pl.x, pl.z, 16);
+      for (const sg of this.signals || []) if (sg.state !== 'green') { const dx = sg.x - pos.x, dz = sg.z - pos.z, ahead = dx * pos.tx + dz * pos.tz; if (ahead > 2 && ahead < 25 && Math.abs(-dx * pos.tz + dz * pos.tx) < 6) target = Math.min(target, Math.max(0, (ahead - a.len / 2 - 2.5) * 0.9)); }
       for (const b of this.vehicles) if (b !== a && b.active && b.mesh.visible) check(b.mesh.position.x, b.mesh.position.z, 14);
       for (const w of this.walkers) if (w.kind === 'walk' && w.active && w.p.root.visible) check(w.p.root.position.x, w.p.root.position.z, 9);
       a.v = lerp(a.v, target, Math.min(1, dt * (target < a.v ? 4 : 1.2)));
@@ -1811,6 +1934,7 @@ export class CityMode {
       this.updatePlayer(dt);
       this.updateAgents(dt);
       this.updateAnimals(dt);
+      this.updateSignals(dt);
       this.updateTrain(dt);
       this.updateWorld(dt);
       this.autoT = (this.autoT || 0) + dt;

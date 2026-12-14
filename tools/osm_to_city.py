@@ -142,6 +142,10 @@ for wid, (ids, t) in ways.items():
         else: w = W[hw]
         if t.get('width'): w = num(t['width'], w) or w
         r = dict(id=wid, t=hw, w=w, p=pts)
+        if t.get('surface'): r['sf'] = t['surface']
+        if t.get('sidewalk'): r['sw'] = t['sidewalk']
+        if t.get('oneway') == 'yes': r['ow'] = 1
+        r['nodes'] = ids
         if t.get('name'): r['name'] = t['name']
         if t.get('bridge') and t['bridge'] != 'no': r['bridge'] = 1
         if t.get('tunnel') and t['tunnel'] != 'no': r['tunnel'] = 1
@@ -250,8 +254,21 @@ for i, t in ntags.items():
     if t.get('amenity') == 'bench': k = 'bench'
     if k and inside(nodes[i]): pois.append(dict(k=k, name=t.get('name', ''), x=nodes[i][0], z=nodes[i][1]))
 
+# Straßenmöbel und Verkehrseinrichtungen (Punkte)
+FURN = {('highway', 'crossing'): 'crossing', ('highway', 'traffic_signals'): 'signals', ('highway', 'street_lamp'): 'lamp', ('amenity', 'bicycle_parking'): 'bikepark',
+        ('amenity', 'waste_basket'): 'bin', ('amenity', 'bench'): 'bench', ('highway', 'bus_stop'): 'busstop', ('emergency', 'fire_hydrant'): 'hydrant',
+        ('barrier', 'bollard'): 'bollard', ('amenity', 'drinking_water'): 'water', ('advertising', 'column'): 'litfass', ('amenity', 'post_box'): 'postbox',
+        ('amenity', 'telephone'): 'phone', ('leisure', 'picnic_table'): 'picnic', ('highway', 'stop'): 'stop', ('highway', 'give_way'): 'giveway', ('amenity', 'recycling'): 'recycling'}
+furn = []
+for i, t in ntags.items():
+    for (k, v), kind in FURN.items():
+        if t.get(k) == v and inside(nodes[i]):
+            f = dict(k=kind, x=nodes[i][0], z=nodes[i][1], id=i)
+            if kind == 'crossing': f['c'] = t.get('crossing', 'marked')
+            if kind == 'busstop' and t.get('name'): f['name'] = t['name']
+            furn.append(f)
 addr = [dict(hn=t['addr:housenumber'], st=t.get('addr:street', ''), x=nodes[i][0], z=nodes[i][1]) for i, t in ntags.items() if 'addr:housenumber' in t and inside(nodes[i])]
-out = dict(addr=addr, attribution='Kartendaten © OpenStreetMap-Mitwirkende (ODbL)', origin=dict(lat=LAT0, lon=LON0), bounds=bounds,
+out = dict(furn=furn, addr=addr, attribution='Kartendaten © OpenStreetMap-Mitwirkende (ODbL)', origin=dict(lat=LAT0, lon=LON0), bounds=bounds,
            buildings=buildings, roads=roads, areas=areas, barriers=barriers, drive=graph(DRIVE), walk=graph(WALK),
            rails=rails, train=train, creek=creek, trees=trees, pois=pois)
 json.dump(out, open(dst, 'w'), separators=(',', ':'), ensure_ascii=False)

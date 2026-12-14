@@ -164,3 +164,9 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - **Figuren anpassen** (Hauptmenü): Uniform oder Weste, Jacken- und Leuchtstreifen-Farbe, Fellfarbe, Dienstmütze, Sonnenbrille, Schal – je Spieler gespeichert, gilt im Jump'n'Run, in der Stadt und in den Menüs.
 - Volle Pfoten-Patrouille-Uniform: Jacke mit Leuchtstreifen, Hose, Gürtel, Schulterklappen, goldenes Pfoten-Abzeichen, Dienstmütze (beim Fahren durch den Helm ersetzt).
 - Stadt: deutlich mehr Straßenbeleuchtung (auch an Fußwegen), 10 echte Lichter um die Figur; ~440 blaue Hausnummern-Tafeln aus den OSM-Adressen; 80 Fußgänger auf den Gehsteigen; streunende Hunde und Katzen (Katzen laufen weg, Hunde kommen schnuppern); Stift mit weniger, größeren Fenstern.
+
+## Neu in 2.8 – mehr echte Details aus OpenStreetMap
+- Fahrbahnbelag laut OSM (Asphalt, Kopfstein/Pflaster, Pflastersteine, Schotter); Gehsteigkanten nur, wo es laut OSM Gehsteige gibt.
+- 33 Schutzwege (Zebrastreifen) an ihren echten Stellen; Ampeln mit echtem Phasenwechsel (grün/gelb/rot) – Autos halten bei Rot.
+- An echten Positionen: Straßenlaternen, Radabstellanlagen (mit fahrbaren Rädern), Bänke, Mistkübel, Bushaltestellen (gelbes „H“-Schild mit Haltestellenname), Hydranten, Poller, Trinkbrunnen, Litfaßsäulen, Postkästen, Telefonzellen, Picknicktische, Altstoffsammelstellen, Stopp- und Vorrangschilder.
+- Parklücken-Markierungen bei parkenden Autos (Kurzparkzone in der Innenstadt blau).
