@@ -19,7 +19,7 @@ const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0
 const THEMES = {
   stadt: { skyTop: '#5fa8e8', skyBottom: '#cfe9fb', fog: 0xcfe9fb, hemi: [0xdff1ff, 0x6b8f4e, 1.6], sun: [0xfff2d6, 2.6], sunDir: [-0.5, 1, 0.7] },
   dach: { skyTop: '#e8735a', skyBottom: '#ffd59a', fog: 0xffc89a, hemi: [0xffd2b0, 0x6a4b5a, 1.4], sun: [0xffb070, 2.8], sunDir: [-1, 0.45, 0.5] },
-  fabrik: { skyTop: '#2a3c46', skyBottom: '#53707a', fog: 0x405a63, hemi: [0xbfd7e0, 0x4a3f36, 1.3], sun: [0xffe2b8, 1.9], sunDir: [0.3, 1, 0.6] },
+  fabrik: { skyTop: '#7cc3ea', skyBottom: '#d8f1fb', fog: 0xcdeaf5, hemi: [0xe8f6ff, 0x7fa6b5, 1.7], sun: [0xfff4e0, 2.3], sunDir: [0.3, 1, 0.6] },
   kanal: { skyTop: '#6f8a8c', skyBottom: '#b9c9c4', fog: 0xa9bbb6, hemi: [0xd5e2dc, 0x4b5d48, 1.5], sun: [0xe8f0ea, 1.6], sunDir: [-0.3, 1, 0.8] },
   gewitter: { skyTop: '#161a44', skyBottom: '#5a4c86', fog: 0x3a3466, hemi: [0xa8aef0, 0x3a3a4c, 1.5], sun: [0xc0c8ff, 1.8], sunDir: [0.4, 1, 0.6] },
 };
@@ -73,8 +73,9 @@ export class World3D {
       const roof = std({ map: tex.roof() }), wall = std({ map: tex.brick('#b86a52') });
       ground = [wall, wall, roof, wall, wall, wall]; fill = wall; block = [wall, wall, roof, wall, wall, wall];
     } else if (id === 'fabrik') {
-      const metal = std({ map: tex.metal(), metalness: 0.4, roughness: 0.55 });
-      ground = metal; fill = metal; block = std({ map: tex.crate() });
+      // Happyland: Fliesenboden und Fliesenblöcke
+      const tile = std({ map: tex.tiles(), roughness: 0.35 }), tile2 = std({ map: tex.tiles('#f6f1e4', '#c9b98f'), roughness: 0.4 });
+      ground = [tile2, tile2, tile, tile2, tile2, tile2]; fill = tile2; block = std({ map: tex.tiles('#7fc6e8', '#4f97b8'), roughness: 0.35 });
     } else if (id === 'kanal' || id === 'gewitter') {
       const stone = std({ map: tex.stone(id === 'kanal' ? '#8f9a8a' : '#9d98ad') });
       const top = id === 'kanal' ? std({ map: tex.stone('#a7ad9a') }) : stone;
@@ -196,21 +197,23 @@ export class World3D {
     const pastel = ['#f2d7a6', '#e9b7a5', '#cfe0c3', '#f4e6b8', '#d9c7e6', '#f6c9a0', '#bfd8e8'];
 
     if (id === 'stadt') {
-      // Stadtplatz / Niedermarkt: Bürgerhäuser, Bäume, Laternen – oben das Stift
+      // Unterstadt: Niedermarkt mit Bahnhof Klosterneuburg-Kierling, Stadtplatz mit Pestsäule – oben das Stift
       floor(2 * T, 0x7aa85a, (() => { const t = tex.grass().clone(); t.needsUpdate = true; return t; })());
-      const street = new THREE.Mesh(new THREE.PlaneGeometry(W + 4000, 260), std({ map: (() => { const t = tex.stone('#a7a39a').clone(); t.needsUpdate = true; t.repeat.set((W + 4000) / 128, 2); return t; })() }));
-      street.rotation.x = -Math.PI / 2; street.position.set(W / 2, 2 * T + 1, -DEPTH - 150); street.receiveShadow = true; s.add(street);
-      const houses = ['house1', 'house2', 'house3', 'house4', 'inn', 'city1', 'city3'];
-      for (let x = -400; x < W + 600; x += r.range(300, 380)) {
-        if (r() < 0.5) prop(houses[(r() * houses.length) | 0], x, 2 * T, -DEPTH - 420, r.range(-0.12, 0.12), 0.85);
-        else add(L.townHouse(pastel[(r() * pastel.length) | 0], r.range(170, 230), r.range(200, 280)), x, 2 * T, -DEPTH - 420);
-        if (r() < 0.6) prop(['tree1', 'tree2', 'tree3'][(r() * 3) | 0], x + 160, 2 * T, -DEPTH - 230, r() * 6);
+      const street = new THREE.Mesh(new THREE.PlaneGeometry(W + 4000, 300), std({ map: (() => { const t = tex.stone('#a7a39a').clone(); t.needsUpdate = true; t.repeat.set((W + 4000) / 128, 2.5); return t; })() }));
+      street.rotation.x = -Math.PI / 2; street.position.set(W / 2, 2 * T + 1, -DEPTH - 170); street.receiveShadow = true; s.add(street);
+      let i = 0;
+      for (let x = -300; x < W + 600; x += r.range(185, 235)) {
+        const h = add(L.townHouse(pastel[(r() * pastel.length) | 0], r.range(170, 215), r.range(210, 290), 140, i++), x, 2 * T, -DEPTH - 420, r.range(-0.03, 0.03));
+        void h;
       }
-      for (let x = 200; x < W; x += 620) prop('lamp', x, 2 * T, -DEPTH - 40);
-      for (let x = 500; x < W; x += 1300) { prop('bench', x, 2 * T, -DEPTH - 70); prop('market', x + 420, 2 * T, -DEPTH - 140, 0.1); }
-      prop('well', W * 0.45, 2 * T, -DEPTH - 160);
-      add(L.sign('Klosterneuburg', 260, 70), 260, 2 * T, -DEPTH - 30);
-      // Das Stift thront auf dem Hügel über der Stadt
+      for (let x = -200; x < W + 400; x += r.range(260, 420)) prop(['tree1', 'tree2', 'tree3'][(r() * 3) | 0], x, 2 * T, -DEPTH - r.range(250, 330), r() * 6, r.range(0.8, 1.15));
+      for (let x = 0; x < W; x += r.range(300, 500)) prop('bush', x, 2 * T, -DEPTH - 60, r() * 6, r.range(0.7, 1.2));
+      for (let x = 200; x < W; x += 520) prop('lamp', x, 2 * T, -DEPTH - 30);
+      for (let x = 650; x < W; x += 1300) { prop('bench', x, 2 * T, -DEPTH - 80); prop('market', x + 420, 2 * T, -DEPTH - 150, 0.1); }
+      add(L.column(300), W * 0.55, 2 * T, -DEPTH - 230);
+      add(L.sign('Niedermarkt', 220, 60), 240, 2 * T, -DEPTH - 30);
+      add(L.sign('Klosterneuburg-Kierling', 300, 56, '#c8102e'), 760, 2 * T, -DEPTH - 50);
+      add(L.sign('Stadtplatz', 200, 60), W * 0.5, 2 * T, -DEPTH - 30);
       const hill = new THREE.Mesh(new THREE.SphereGeometry(1600, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: 0x5f8f4a }));
       hill.scale.set(1.4, 0.52, 0.45); hill.position.set(W * 0.55, 0, -2350); s.add(hill);
       add(L.stift(), W * 0.55, 800, -2250, 0.05, 1.3);
@@ -223,8 +226,10 @@ export class World3D {
       // Über den Dächern beim Rathausplatz: Dachlandschaft, das Stift ganz nah, die Donau im Abendlicht
       floor(-300, 0x6c5a52);
       for (let x = -400; x < W + 600; x += r.range(200, 260)) {
-        add(L.townHouse(pastel[(r() * pastel.length) | 0], r.range(180, 240), r.range(260, 420), 160), x, -300, -DEPTH - r.range(200, 420));
+        add(L.townHouse(pastel[(r() * pastel.length) | 0], r.range(180, 240), r.range(260, 420), 160, (x | 0)), x, -300, -DEPTH - r.range(200, 420));
       }
+      add(L.rathaus(), W * 0.35, -300, -DEPTH - 900, 0, 1.6);
+      add(L.sign('Rathausplatz', 230, 62), 300, 2 * T, -DEPTH - 30);
       const st = add(L.stift(), W * 0.5, 120, -1500, -0.08, 1.4);
       st.userData.parallax = 0.15;
       add(L.donau(W), W / 2, -200, -3600);
@@ -232,10 +237,15 @@ export class World3D {
       add(L.leopoldsberg(), W * 0.1, -200, -5000, 0, 1.2);
       this.clouds(W, 1700);
     } else if (id === 'fabrik') {
-      floor(2 * T, 0x555d63);
-      add(L.factoryHall(W), 0, 0, -DEPTH - 160);
-      for (let x = 300; x < W; x += 480) { prop('crate', x, 2 * T, -DEPTH - 120, r() * 0.4); if (r() < 0.5) prop('crate', x, 2 * T + 48, -DEPTH - 120, r() * 0.4); }
-      for (let x = 700; x < W; x += 1100) { const bot = M.instance('robot', { castShadow: true }); bot.play('dance'); add(bot.root, x, 2 * T, -DEPTH - 330, 0.3, 0.8); this.spin.push({ inst: bot }); }
+      // Happyland in der Au: Erlebnisbad-Halle mit Glasfront, Rutsche und Palmen
+      floor(2 * T, 0x9fd4e6, (() => { const t = tex.tiles().clone(); t.needsUpdate = true; t.repeat.set((W + 12000) / 120, 60); return t; })());
+      add(L.poolHall(W), 0, 0, -DEPTH - 60);
+      const pool = new THREE.Mesh(new THREE.BoxGeometry(W + 400, 20, 200), std({ color: 0x3fa9d6, transparent: true, opacity: 0.75, roughness: 0.05, metalness: 0.2 }));
+      pool.position.set(W / 2, 2 * T - 4, -DEPTH - 190); s.add(pool);
+      add(L.sign('Happyland', 220, 64, '#ff7a1a'), 300, 2 * T, -DEPTH - 30);
+      add(L.donau(W), W / 2, 0, -3200);
+      add(L.hills(W, 11, 0x4f7f45), 0, 0, -4800);
+      for (let x = 700; x < W; x += 1100) { const bot = M.instance('robot', { castShadow: true }); bot.play('dance'); add(bot.root, x, 2 * T, -DEPTH - 300, 0.3, 0.8); this.spin.push({ inst: bot }); }
       this.scene.traverse((o) => { if (o.userData.spin) this.spin.push({ obj: o, speed: o.userData.spin }); });
     } else if (id === 'kanal') {
       // Am Kierlingbach: Ufermauern, Brücken, Bäume
@@ -248,8 +258,10 @@ export class World3D {
         arch.position.set(x, 320, -DEPTH - 120); s.add(arch);
       }
       for (let x = -200; x < W + 400; x += r.range(220, 320)) prop(['tree1', 'tree2', 'tree3', 'bush'][(r() * 4) | 0], x, 320, -DEPTH - r.range(240, 520), r() * 6);
-      for (let x = 0; x < W; x += 600) add(L.townHouse(pastel[(r() * pastel.length) | 0], 200, 240), x + 150, 320, -DEPTH - 760);
-      add(L.sign('Kierlingbach', 240, 64), 300, 2 * T + 48, -DEPTH - 40);
+      for (let x = 0; x < W; x += 600) add(L.townHouse(pastel[(r() * pastel.length) | 0], 200, 240, 140, x | 0), x + 150, 320, -DEPTH - 760);
+      add(L.sign('Kierling', 200, 64), 300, 2 * T + 48, -DEPTH - 40);
+      add(L.column(220, false), W * 0.45, 320, -DEPTH - 300);
+      add(L.sign('Sebastianisäule', 240, 50), W * 0.45 + 160, 320, -DEPTH - 260);
       add(L.stift(), W * 0.6, 420, -3000, 0, 1.1);
       add(L.hills(W, 7, 0x4a6b40), 0, 0, -4600);
     } else {
@@ -263,6 +275,7 @@ export class World3D {
         merlon.position.set(x, 195, -DEPTH - 200); s.add(merlon);
       }
       add(L.donau(W), W / 2, -400, -3400);
+      add(L.sign('Leopoldsberg', 240, 64), 300, 2 * T, -DEPTH - 30);
       const lights = new THREE.Group(), lm = new THREE.MeshBasicMaterial({ color: 0xffd27a });
       const lg = new THREE.SphereGeometry(6, 6, 4);
       for (let i = 0; i < 260; i++) { const m = new THREE.Mesh(lg, lm); m.position.set(r.range(-1000, W + 1000), -390, r.range(-2600, -1800)); lights.add(m); }

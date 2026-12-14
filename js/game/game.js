@@ -1,5 +1,5 @@
 // Das eigentliche Jump'n'Run-Level auf einem Canvas.
-import { PHYS, HEROES, BOSS_NAMES } from '../config.js';
+import { PHYS, HEROES, BOSS_NAMES, UNLOCK } from '../config.js';
 import { LEVELS, CAMPAIGN } from '../data.js';
 import * as A from '../art.js';
 import * as audio from '../audio.js';
@@ -59,7 +59,9 @@ export class Game {
     this.onKeyDown = (e) => this.key(e, true);
     this.onKeyUp = (e) => this.key(e, false);
     this.onPointer = (e) => this.pointer(e);
-    this.onVis = () => { if (document.hidden) this.pause(); };
+    this.onVis = () => { if (document.hidden) { this.saveResume(); this.pause(); } };
+    this.onHide = () => this.saveResume();
+    window.addEventListener('pagehide', this.onHide);
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -67,7 +69,8 @@ export class Game {
     document.addEventListener('visibilitychange', this.onVis);
 
     audio.playMusic(this.def.music.replace('musik_', ''));
-    this.say(`Kapitel ${this.def.chapter}: ${this.def.title}`, 2.4);
+    this.say(`📍 Klosterneuburg – ${this.def.place || this.def.title}`, 3);
+    this.later(3.1, () => { if (!this.message) this.say(`Kapitel ${this.def.chapter}: ${this.def.title}`, 2); });
     if (this.levelId === CAMPAIGN.books[0].chapters[0] && !this.resumeState) {
       this.later(3, () => this.say('Links/rechts laufen · Grün: Springen · Orange: Aktion · Lila: Spezial', 4.5));
     }
@@ -79,7 +82,7 @@ export class Game {
     let starIdx = 0;
     for (const s of lv.spawns) {
       const x = (s.col + 0.5) * T, y = s.row * T;
-      if (['walker', 'jumper', 'flyer', 'shooter'].includes(s.kind)) this.enemies.push(new Enemy(s.kind, x, y));
+      if (['walker', 'jumper', 'flyer', 'shooter'].includes(s.kind)) { const en = new Enemy(s.kind, x, y); en.idx = this.enemies.length; this.enemies.push(en); }
       else if (s.kind === 'checkpoint') this.checkpoints.push({ col: s.col, row: s.row, active: false, box: { x: x - 24, y, w: 48, h: 96 }, pop: 0 });
       else {
         const sz = { coin: 30, star: 40, key: 36, secret: 40 }[s.kind];
@@ -116,8 +119,13 @@ export class Game {
     for (const k of r.openedDoors || []) { const [c, rr] = k.split(',').map(Number); this.world.openDoor(c, rr); }
     this.checkpoint = { x: r.cx, y: r.cy };
     for (const cp of this.checkpoints) if (cp.col * T <= r.cx) cp.active = true;
-    this.player.respawn(r.cx, r.cy, true);
-    this.say('Weiter geht\'s am Checkpoint!', 1.8);
+    const gone = new Set(r.defeated || []);
+    for (const e of this.enemies) if (gone.has(e.idx)) { e.alive = false; e.dying = 0; }
+    if (this.boss && r.bossHp) this.boss.hp = Math.max(1, r.bossHp);
+    const exact = r.px != null && r.py != null;
+    this.player.respawn(exact ? r.px : r.cx, exact ? r.py : r.cy, true);
+    if (r.hearts) this.player.hearts = Math.min(this.player.maxHearts, Math.max(1, r.hearts));
+    this.say(exact ? 'Weiter geht\'s – genau dort, wo du aufgehört hast!' : 'Weiter geht\'s am Checkpoint!', 2.2);
   }
 
   // ------------------------------------------------------------ Lebenszyklus
@@ -140,12 +148,14 @@ export class Game {
     window.removeEventListener('keyup', this.onKeyUp);
     for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) this.canvas.removeEventListener(t, this.onPointer);
     document.removeEventListener('visibilitychange', this.onVis);
+    window.removeEventListener('pagehide', this.onHide);
     for (const t of this.timers || []) clearTimeout(t);
     A.purgeTheme();
   }
 
   pause() {
     if (this.paused || this.finished) return;
+    this.saveResume();
     this.paused = true;
     this.touches.clear(); this.syncTouch();
     audio.duck(true);
@@ -319,6 +329,13 @@ export class Game {
 
   sim(dt, inp) {
     if (!this.finished) this.elapsed += dt;
+    // Sichere Position merken und regelmäßig automatisch speichern
+    const pl = this.player;
+    if (pl.grounded && !pl.inWater && pl.hurtT <= 0 && pl.invul <= 0 && !pl.platform && pl.hearts > 0) {
+      this.safePos = { x: pl.box.x + pl.box.w / 2, y: pl.box.y };
+    }
+    this.autoT = (this.autoT || 0) + dt;
+    if (this.autoT > 4 && !this.finished) { this.autoT = 0; this.saveResume(); }
     for (const p of this.platforms) p.update(dt);
     const ev = [];
     this.player.step(dt, inp, this.world, this.platforms, ev);
@@ -589,7 +606,13 @@ export class Game {
       pr.secretFound = pr.secretFound || this.secretFound;
       pr.played = (pr.played || 0) + 1;
       d.progress[id] = pr;
-      if (def.unlocksHero && !d.unlockedHeroes.includes(def.unlocksHero)) { d.unlockedHeroes.push(def.unlocksHero); unlocked = def.unlocksHero; }
+      // Freischaltung über gesammelte Sterne und Geheimnisse (siehe UNLOCK in config.js)
+      const ps = Object.values(d.progress);
+      const stars = ps.reduce((a, q) => a + q.stars.filter(Boolean).length, 0), secrets = ps.filter((q) => q.secretFound).length;
+      for (const [hero, need] of Object.entries(UNLOCK)) {
+        if (!d.unlockedHeroes.includes(hero) && stars >= need.stars && secrets >= (need.secrets || 0)) { d.unlockedHeroes.push(hero); unlocked = unlocked || hero; }
+      }
+      void def;
       if (d.resume?.levelId === id) d.resume = null;
     });
     const result = { levelId: id, hero: this.hero, time, coins: this.coins, totalCoins: this.totalCoins, stars: [...this.stars], secretFound: this.secretFound, newBest, unlocked };
@@ -597,10 +620,15 @@ export class Game {
   }
 
   saveResume() {
+    if (this.finished) return;
+    let pos = this.safePos || null;
+    if (this.arenaActive) pos = { x: this.arenaMin + T * 1.5, y: this.arenaGround };
     const r = {
       levelId: this.levelId, hero: this.hero, cx: this.checkpoint.x, cy: this.checkpoint.y, collected: [...this.collected],
       coins: this.coins, stars: [...this.stars], keys: this.keys, secretFound: this.secretFound, elapsed: this.elapsed,
-      openedDoors: [...this.world.openDoors],
+      openedDoors: [...this.world.openDoors], px: pos?.x ?? null, py: pos?.y ?? null, hearts: this.player.hearts,
+      defeated: this.enemies.filter((e) => e.idx != null && !e.alive).map((e) => e.idx),
+      bossHp: this.boss ? this.boss.hp : null, savedAt: Date.now(),
     };
     store.update((d) => { d.resume = r; });
   }

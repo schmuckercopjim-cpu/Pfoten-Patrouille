@@ -132,6 +132,16 @@ export const tex = {
       g.fillStyle = '#2e7d4f'; g.fillRect(x - 10, y, 8, 40); g.fillRect(x + 34, y, 8, 40);
     }
   }),
+  tiles: (base = '#dff3fb', line = '#9cc7d8') => make('tiles' + base, 128, (g, s) => {
+    g.fillStyle = line; g.fillRect(0, 0, s, s);
+    const r = seeded(19);
+    for (let y = 0; y < s; y += 32) for (let x = 0; x < s; x += 32) {
+      const l = r.range(-0.05, 0.05);
+      g.fillStyle = base; g.fillRect(x + 1.5, y + 1.5, 29, 29);
+      g.fillStyle = l > 0 ? `rgba(255,255,255,${l})` : `rgba(0,0,0,${-l})`; g.fillRect(x + 1.5, y + 1.5, 29, 29);
+      g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 3, y + 3, 10, 3);
+    }
+  }),
   water: () => make('water', 128, (g, s) => {
     const gr = g.createLinearGradient(0, 0, 0, s); gr.addColorStop(0, '#5fb3d9'); gr.addColorStop(1, '#2d6f9a');
     g.fillStyle = gr; g.fillRect(0, 0, s, s);

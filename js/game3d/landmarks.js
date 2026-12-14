@@ -166,14 +166,126 @@ export function donau(width) {
   return g;
 }
 
-/** Bürgerhaus mit bunter Fassade und Ziegeldach. */
-export function townHouse(color, w = 160, h = 220, d = 140) {
+/** Bürgerhaus im Stil der Klosterneuburger Altstadt: Putzfassade, Gesimse, plastische Fenster, Tür, Dach mit Gaupen. */
+export function townHouse(color, w = 160, h = 220, d = 140, seed = 1) {
   const g = new THREE.Group();
-  const wall = std({ map: tex.house(color) });
+  const r = seeded(seed);
+  const wall = std({ color: new THREE.Color(color), roughness: 0.95 });
   g.add(mesh(new THREE.BoxGeometry(w, h, d), wall, 0, h / 2, 0));
-  const roof = gableRoof(w + 10, d + 16, h * 0.4, std({ map: tex.roof() }));
+  const trim = std({ color: 0xfbf7ee });
+  // Sockel und Gesimse
+  g.add(mesh(new THREE.BoxGeometry(w + 4, 26, d + 4), std({ color: new THREE.Color(color).multiplyScalar(0.8) }), 0, 13, 0));
+  const floors = Math.max(2, Math.round((h - 30) / 85));
+  const fh = (h - 30) / floors;
+  for (let f = 1; f <= floors; f++) g.add(mesh(new THREE.BoxGeometry(w + 6, 6, d + 6), trim, 0, 26 + f * fh - 3, 0, false));
+  // Fenster mit Rahmen, Glas und Sprossen
+  const cols = Math.max(2, Math.round(w / 60));
+  const glass = std({ color: 0x2a3a4c, roughness: 0.15, metalness: 0.4 });
+  const shut = r() < 0.5 ? std({ color: 0x2f6b46 }) : null;
+  for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
+    const x = -w / 2 + (c + 0.5) * (w / cols), y = 26 + f * fh + fh * 0.55;
+    if (f === 0 && c === Math.floor(cols / 2)) {
+      g.add(mesh(new THREE.BoxGeometry(30, 52, 4), std({ color: 0x5a3a22 }), x, 26 + 26, d / 2 + 1, false));
+      g.add(mesh(new THREE.BoxGeometry(36, 4, 6), trim, x, 26 + 54, d / 2 + 2, false));
+      continue;
+    }
+    g.add(mesh(new THREE.BoxGeometry(30, 44, 4), trim, x, y, d / 2 + 1, false));
+    g.add(mesh(new THREE.BoxGeometry(24, 38, 3), glass, x, y, d / 2 + 2, false));
+    g.add(mesh(new THREE.BoxGeometry(2, 38, 2), trim, x, y, d / 2 + 4, false));
+    g.add(mesh(new THREE.BoxGeometry(24, 2, 2), trim, x, y + 4, d / 2 + 4, false));
+    g.add(mesh(new THREE.BoxGeometry(34, 5, 8), trim, x, y - 24, d / 2 + 3, false));
+    if (shut) for (const sx of [-20, 20]) g.add(mesh(new THREE.BoxGeometry(9, 40, 3), shut, x + sx, y, d / 2 + 2, false));
+  }
+  // Dach
+  const roof = gableRoof(w + 12, d + 18, h * 0.38, std({ map: tex.roof() }));
   roof.position.y = h;
   g.add(roof);
+  if (w > 150) for (const dx of [-w / 4, w / 4]) {
+    const dorm = mesh(new THREE.BoxGeometry(26, 24, 30), trim, dx, h + h * 0.1, d / 4);
+    g.add(dorm);
+  }
+  g.add(mesh(new THREE.BoxGeometry(18, 40, 18), std({ color: 0x8a5a48 }), w * 0.3, h + h * 0.3, -d / 6));
+  return g;
+}
+
+/** Säule mit Figur (Pestsäule am Stadtplatz bzw. Sebastianisäule in Kierling, vereinfacht). */
+export function column(h = 320, cloud = true) {
+  const g = new THREE.Group();
+  const stone = std({ map: tex.stone('#d6d0c2') });
+  g.add(mesh(new THREE.BoxGeometry(110, 30, 110), stone, 0, 15, 0));
+  g.add(mesh(new THREE.BoxGeometry(80, 60, 80), stone, 0, 60, 0));
+  g.add(mesh(new THREE.CylinderGeometry(16, 20, h, 12), stone, 0, 90 + h / 2, 0));
+  if (cloud) for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    g.add(mesh(new THREE.SphereGeometry(22, 10, 8), stone, Math.cos(a) * 18, 90 + h * 0.55 + (i % 2) * 30, Math.sin(a) * 18));
+  }
+  const fig = new THREE.Group();
+  fig.add(mesh(new THREE.CylinderGeometry(9, 16, 56, 10), GOLD, 0, 28, 0));
+  fig.add(mesh(new THREE.SphereGeometry(9, 10, 8), GOLD, 0, 64, 0));
+  fig.add(mesh(new THREE.TorusGeometry(13, 2, 6, 16), GOLD, 0, 70, -4));
+  fig.position.y = 90 + h;
+  g.add(fig);
+  return g;
+}
+
+/** Rathaus am Rathausplatz: barocke Fassade mit Mittelgiebel und Uhr (vereinfacht). */
+export function rathaus() {
+  const g = new THREE.Group();
+  const wall = std({ color: 0xf3e1b3 });
+  const trim = std({ color: 0xffffff });
+  const w = 460, h = 300, d = 160;
+  g.add(mesh(new THREE.BoxGeometry(w, h, d), wall, 0, h / 2, 0));
+  g.add(mesh(new THREE.BoxGeometry(w + 6, 34, d + 6), std({ color: 0xc9b07c }), 0, 17, 0));
+  for (let f = 0; f < 3; f++) for (let c = 0; c < 7; c++) {
+    const x = -w / 2 + (c + 0.5) * (w / 7), y = 70 + f * 85;
+    if (f === 0 && c === 3) { g.add(mesh(new THREE.BoxGeometry(56, 80, 6), std({ color: 0x5c3b24 }), x, 74, d / 2 + 2)); continue; }
+    g.add(mesh(new THREE.BoxGeometry(36, 52, 4), trim, x, y, d / 2 + 1, false));
+    g.add(mesh(new THREE.BoxGeometry(28, 44, 3), std({ color: 0x2a3a4c, roughness: 0.15 }), x, y, d / 2 + 2, false));
+    g.add(mesh(new THREE.BoxGeometry(42, 8, 8), trim, x, y + 32, d / 2 + 3, false));
+  }
+  for (const x of [-w / 2 + 6, w / 2 - 6, -70, 70]) g.add(mesh(new THREE.BoxGeometry(14, h, 10), std({ color: 0xe6cf98 }), x, h / 2, d / 2 + 4, false));
+  const gable = new THREE.Shape(); gable.moveTo(-90, 0); gable.lineTo(90, 0); gable.quadraticCurveTo(60, 50, 0, 90); gable.quadraticCurveTo(-60, 50, -90, 0);
+  const gg = new THREE.ExtrudeGeometry(gable, { depth: 20, bevelEnabled: false });
+  g.add(mesh(gg, wall, 0, h, d / 2 - 20));
+  const clock = mesh(new THREE.CylinderGeometry(22, 22, 4, 24), std({ color: 0xffffff }), 0, h + 40, d / 2 + 2);
+  clock.rotation.x = Math.PI / 2; g.add(clock);
+  g.add(mesh(new THREE.BoxGeometry(3, 18, 2), std({ color: 0x111111 }), 0, h + 46, d / 2 + 5));
+  g.add(mesh(new THREE.BoxGeometry(14, 3, 2), std({ color: 0x111111 }), 5, h + 40, d / 2 + 5));
+  const roof = gableRoof(w + 10, d + 20, 90, std({ color: 0x5d6b70 }));
+  roof.position.y = h; g.add(roof);
+  g.add(mesh(new THREE.CylinderGeometry(14, 18, 70, 8), COPPER(), 0, h + 110, 0));
+  g.add(mesh(new THREE.ConeGeometry(18, 50, 8), COPPER(), 0, h + 170, 0));
+  return g;
+}
+
+/** Erlebnisbad-Halle (Happyland): Glasfront, Stahlbögen, Rutsche, Palmen-Kübel. */
+export function poolHall(width) {
+  const g = new THREE.Group();
+  const glass = std({ color: 0xbfe6f5, transparent: true, opacity: 0.5, roughness: 0.1, metalness: 0.3 });
+  g.add(mesh(new THREE.BoxGeometry(width + 2000, 900, 10), glass, width / 2, 450, -300, false));
+  const steel = std({ color: 0xe8edf2, metalness: 0.6, roughness: 0.35 });
+  for (let x = -200; x < width + 600; x += 260) {
+    g.add(mesh(new THREE.BoxGeometry(14, 900, 14), steel, x, 450, -290, false));
+    const arch = mesh(new THREE.TorusGeometry(130, 6, 6, 20, Math.PI), steel, x + 130, 700, -280, false);
+    g.add(arch);
+  }
+  const slideMat = std({ color: 0xff6a3d, roughness: 0.4 });
+  for (let x = 500; x < width; x += 1800) {
+    const pts = [];
+    for (let i = 0; i <= 40; i++) { const t = i / 40; pts.push(new THREE.Vector3(x + Math.sin(t * 9) * 90, 620 - t * 520, -200 + Math.cos(t * 9) * 60)); }
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 18, 10, false), slideMat);
+    g.add(tube);
+    g.add(mesh(new THREE.BoxGeometry(14, 640, 14), steel, x, 320, -230, false));
+  }
+  const pot = std({ color: 0x9a6b44 }), leaf = std({ color: 0x3f8f3a });
+  for (let x = 250; x < width; x += 700) {
+    const p = new THREE.Group();
+    p.add(mesh(new THREE.CylinderGeometry(22, 16, 36, 10), pot, 0, 18, 0));
+    p.add(mesh(new THREE.CylinderGeometry(5, 7, 140, 6), std({ color: 0x7a5a3a }), 0, 100, 0));
+    for (let k = 0; k < 6; k++) { const l = mesh(new THREE.ConeGeometry(14, 90, 4), leaf, 0, 170, 0); l.rotation.z = 1.2; l.rotation.y = k; l.geometry.translate(0, 45, 0); p.add(l); }
+    p.position.set(x, 96, -170);
+    g.add(p);
+  }
   return g;
 }
 

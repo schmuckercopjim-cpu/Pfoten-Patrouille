@@ -34,6 +34,7 @@ export const MODELS = {
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();   // name → { scene, clips, scale, offsetY }
+const loading = new Set();
 
 export const loaded = (name) => cache.has(name);
 
@@ -149,7 +150,7 @@ export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h 
   const key = `${name}_${anim}_${frame}_${w}x${h}`;
   if (portraitCache.has(key)) return portraitCache.get(key);
   const c = cache.get(name);
-  if (!c) return null;
+  if (!c) { if (MODELS[name] && !loading.has(name)) { loading.add(name); loadOne(name); } return null; }
   const { renderer, scene, camera } = portraitRenderer();
   const inst = instance(name);
   inst.root.rotation.y = -yaw;

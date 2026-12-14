@@ -1,5 +1,5 @@
 // Menüs, Bildschirme und App-Steuerung (Service Worker, Updates).
-import { VERSION, HEROES, HERO_IDS, BOSS_NAMES } from './config.js';
+import { VERSION, HEROES, HERO_IDS, BOSS_NAMES, UNLOCK } from './config.js';
 import { CAMPAIGN, LEVELS } from './data.js';
 import * as A from './art.js';
 import * as audio from './audio.js';
@@ -61,16 +61,82 @@ function starsHtml(stars, size = 34) {
   return [0, 1, 2].map((i) => `<span class="star ${stars[i] ? 'on' : ''}" style="font-size:${size}px">★</span>`).join('');
 }
 
+
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'gerade eben';
+  if (m < 60) return `vor ${m} Min.`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `vor ${h} Std.`;
+  return `vor ${Math.round(h / 24)} Tagen`;
+}
+
+function unlockProgress(id) {
+  const need = UNLOCK[id];
+  if (!need) return '';
+  const t = store.totals();
+  const s = Math.min(t.stars, need.stars), q = Math.min(t.secrets, need.secrets || 0);
+  return `<p class="unlock">⭐ ${s} / ${need.stars} Sterne${need.secrets ? `<br>🐾 ${q} / ${need.secrets} Geheimnis` : ''}</p>`;
+}
+
+// ------------------------------------------------------------ Spielerauswahl
+function showPlayers() {
+  stopGame();
+  const el = $('#s-players');
+  const list = store.listProfiles();
+  el.innerHTML = `<h1 class="title wobble">WER SPIELT?</h1><p class="subtitle">Jeder Spieler hat seinen eigenen Spielstand</p>
+    <div class="player-cards">${list.map((p) => {
+      const k = store.peek(p.id);
+      return `<div class="player-card" style="--c:${p.color}">
+        <button class="player-main" data-player="${p.id}"><div class="pic" data-pichero="${k.hero}"></div>
+          <b>${esc(p.name)}</b><small>⭐ ${k.stars} Sterne${k.resume ? ' · ▶ Spiel läuft' : ''}</small></button>
+        <button class="player-edit" data-edit="${p.id}" aria-label="Bearbeiten">✎</button></div>`;
+    }).join('')}
+    ${list.length < 6 ? '<button class="player-card add" data-a="newplayer"><span>＋</span><b>NEUER SPIELER</b></button>' : ''}</div>`;
+  el.querySelectorAll('.pic[data-pichero]').forEach((pic) => pic.appendChild(heroCanvas(pic.dataset.pichero, 'idle', pic.dataset.pichero === 'piep' ? 1.5 : 1.0)));
+  show('players');
+  menuMusic();
+}
+
+function nameDialog(title, value, onOk, extra = '') {
+  const o = $('#overlay');
+  o.innerHTML = `<div class="panel-box dialog"><p>${title}</p>
+    <input class="name-input" maxlength="16" value="${esc(value)}" placeholder="Name" autocomplete="off">
+    <div class="row buttons"><button class="btn green" data-x="ok">OK</button><button class="btn grey" data-x="no">ABBRECHEN</button></div>${extra}</div>`;
+  o.hidden = false;
+  const inp = o.querySelector('input');
+  setTimeout(() => inp.focus(), 50);
+  o.onclick = (e) => {
+    const x = e.target.closest('[data-x]')?.dataset.x;
+    if (!x) return;
+    audio.play('click');
+    const v = inp.value.trim();
+    o.hidden = true; o.innerHTML = '';
+    onOk(x, v);
+  };
+}
+
+function choosePlayer(id) {
+  store.selectProfile(id);
+  audio.applyVolumes();
+  const d = store.get();
+  if (!d.introSeen && !d.resume) showIntro(false); else showMenu();
+}
+
 // ------------------------------------------------------------ Hauptmenü
 function showMenu() {
   stopGame();
   const d = store.get(), t = store.totals();
   const totalStars = ORDER.reduce((a, id) => a + starCount(id), 0);
   let info = '';
-  if (d.resume && LEVELS[d.resume.levelId]) info = `Checkpoint: ${code(d.resume.levelId)} ${LEVELS[d.resume.levelId].title}`;
-  else { const n = nextPlayable(); info = `Nächstes Kapitel: ${code(n)} ${LEVELS[n].title}`; }
+  if (d.resume && LEVELS[d.resume.levelId]) info = `Gespeichert: ${code(d.resume.levelId)} ${LEVELS[d.resume.levelId].title}`;
+  else { const n = nextPlayable(); info = `Nächstes Kapitel: ${code(n)} ${LEVELS[n].title} – 📍 ${LEVELS[n].place || ''}`; }
   const el = $('#s-menu');
+  const me = store.currentProfile();
+  const r = d.resume && LEVELS[d.resume.levelId] ? d.resume : null;
   el.innerHTML = `
+    <button class="player-chip" data-a="players" style="--c:${me?.color || '#3b80e8'}">👤 ${esc(me?.name || 'Spieler')} · wechseln</button>
+    ${r ? `<button class="btn green big resume-btn pulse" data-a="start">▶ WEITERSPIELEN<small>📍 ${esc(LEVELS[r.levelId].place || LEVELS[r.levelId].title)}${r.savedAt ? ' · ' + ago(r.savedAt) : ''}</small></button>` : ''}
     <h1 class="title wobble">DIE PFOTEN-PATROUILLE</h1>
     <p class="subtitle">Das große 3D-Abenteuer in Klosterneuburg</p>
     <div class="menu-grid">
@@ -141,7 +207,7 @@ function showAdventure(bookIndex = null) {
         if (p.secretFound) detail += ' · Geheimnis ✓';
         return `<button class="chapter ${open ? '' : 'locked'}" data-chapter="${id}">
           <span class="num">${L.chapter}</span>
-          <span class="ch-text"><b>${open ? '' : '🔒 '}${esc(L.title)}</b><small>${detail}</small></span>
+          <span class="ch-text"><b>${open ? '' : '🔒 '}${esc(L.title)}</b><small class="place">📍 ${esc(L.place || '')}</small><small>${detail}</small></span>
           <span class="ch-stars">${starsHtml(p.stars, 30)}${p.completed ? '<em>GESCHAFFT</em>' : ''}</span></button>`;
       }).join('')}</div>`;
   }
@@ -156,7 +222,7 @@ function showLevels() {
       const L = LEVELS[id], p = store.progress(id), open = isUnlocked(id);
       return `<button class="level ${open ? '' : 'locked'} ${L.boss ? 'boss' : ''}" data-chapter="${id}">
         ${L.boss ? '<span class="tag">BOSS</span>' : ''}<span class="code">${open ? code(id) : '🔒'}</span>
-        <span class="lt">${esc(L.title)}</span><span>${starsHtml(p.stars, 26)}</span></button>`;
+        <span class="lt">📍 ${esc(L.place || L.title)}</span><span>${starsHtml(p.stars, 26)}</span></button>`;
     }).join('')}</div>`;
   show('levels');
   menuMusic();
@@ -175,7 +241,7 @@ function showHeroes() {
     card.innerHTML = `${sel ? '<span class="sel">AUSGEWÄHLT</span>' : ''}<div class="pic"></div>
       <h2>${open ? h.name.toUpperCase() : '???'}</h2><p class="species">${h.species}</p>
       <div class="desc">${open ? `<p>${esc(h.tagline)}</p><p class="traits">${h.traits.join(' · ')}</p><ul>${h.abilities.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`
-        : `<p>Noch nicht freigeschaltet.</p><p>${esc(h.unlockHint)}</p>`}</div>`;
+        : `<p>Noch nicht freigeschaltet.</p><p><b>${esc(h.unlockHint)}</b></p>${unlockProgress(id)}`}</div>`;
     card.querySelector('.pic').appendChild(heroCanvas(id, sel ? 'cheer' : 'idle', id === 'piep' ? 2.1 : 1.45, false, !open));
     box.appendChild(card);
   }
@@ -240,7 +306,7 @@ function showChapter(id) {
   const el = $('#s-chapter');
   const resume = d.resume && d.resume.levelId === id;
   el.innerHTML = `<button class="btn back" data-a="book" data-book="${CAMPAIGN.books.indexOf(b)}">◀ ZURÜCK</button>
-    <p class="kicker">${esc(b.title.toUpperCase())} · KAPITEL ${L.chapter}</p>
+    <p class="kicker">${esc(b.title.toUpperCase())} · KAPITEL ${L.chapter} · 📍 ${esc(L.place || '')}</p>
     <h1 class="title small">${esc(L.title)}</h1>
     <div class="chapter-layout">
       <div class="panel-box story">
@@ -280,9 +346,9 @@ function modelsFor(id) {
   for (const [ch, m] of [['g', 'walker'], ['j', 'jumper'], ['f', 'flyer'], ['k', 'shooter']]) if (rows.includes(ch)) list.add(m);
   if (L.boss) { list.add(L.boss); list.add('flyer'); }
   const bg = {
-    stadt: ['house1', 'house2', 'house3', 'house4', 'inn', 'city1', 'city3', 'tree1', 'tree2', 'tree3', 'lamp', 'bench', 'market', 'well', 'cloud1', 'cloud2'],
+    stadt: ['tree1', 'tree2', 'tree3', 'bush', 'lamp', 'bench', 'market', 'cloud1', 'cloud2'],
     dach: ['cloud1', 'cloud2'],
-    fabrik: ['crate', 'robot'],
+    fabrik: ['robot'],
     kanal: ['tree1', 'tree2', 'tree3', 'bush'],
     gewitter: [],
   }[L.theme] || [];
@@ -398,7 +464,7 @@ function finishIntro() {
 // ------------------------------------------------------------ Klicks (zentral)
 document.addEventListener('click', async (e) => {
   audio.unlock();
-  const t = e.target.closest('[data-a],[data-book],[data-chapter],[data-hero]');
+  const t = e.target.closest('[data-player],[data-edit],[data-a],[data-book],[data-chapter],[data-hero]');
   if (!t || t.disabled) return;
   if (t.classList.contains('locked')) {
     audio.play('hurt', 0.4);
@@ -406,6 +472,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   audio.play('click');
+  if (t.dataset.player) { choosePlayer(t.dataset.player); return; }
   if (t.dataset.hero) {
     const id = t.dataset.hero;
     store.update((d) => { d.selectedHero = id; });
@@ -414,6 +481,18 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (t.dataset.chapter) { showChapter(t.dataset.chapter); return; }
+  if (t.dataset.edit) {
+    const id = t.dataset.edit, p = store.listProfiles().find((x) => x.id === id);
+    nameDialog('Spieler umbenennen', p.name, (x, v) => {
+      if (x === 'ok' && v) store.renameProfile(id, v);
+      if (x === 'del') {
+        confirmBox(`Spieler <b>${esc(p.name)}</b> mit ganzem Spielstand löschen?`, 'JA, LÖSCHEN', () => { store.deleteProfile(id); if (!store.listProfiles().length) store.listProfiles(); showPlayers(); });
+        return;
+      }
+      showPlayers();
+    }, store.listProfiles().length > 1 ? '<button class="btn red small" data-x="del">🗑 SPIELER LÖSCHEN</button>' : '');
+    return;
+  }
   const a = t.dataset.a;
   if (!a && t.dataset.book != null) { showAdventure(+t.dataset.book); return; }
   switch (a) {
@@ -425,6 +504,14 @@ document.addEventListener('click', async (e) => {
     case 'story': showIntro(true); break;
     case 'settings': showSettings(); break;
     case 'menu': showMenu(); break;
+    case 'players': showPlayers(); break;
+    case 'newplayer':
+      nameDialog('Wie heißt der neue Spieler?', '', (x, v) => {
+        if (x !== 'ok') return;
+        const p = store.addProfile(v);
+        choosePlayer(p.id);
+      });
+      break;
     case 'play': startGame(t.dataset.id, false); break;
     case 'resume': startGame(t.dataset.id, true); break;
     case 'chapter': showChapter(t.dataset.id); break;
@@ -493,24 +580,22 @@ async function boot() {
   // Echte 3D-Figuren auch in Menüs und Einführung
   const bar = splash.querySelector('.bar i');
   try {
-    await M.preload(['bello', 'mieze', 'piep', 'walker', 'jumper', 'flyer', 'shooter', 'roborumpel', 'brummbaron'], (f) => { if (bar) bar.style.width = `${Math.round(f * 100)}%`; });
+    // Schnellstart: nur die drei Figuren vorab, Gegner im Hintergrund, Bosse erst bei Bedarf
+    await M.preload(['bello', 'mieze', 'piep'], (f) => { if (bar) bar.style.width = `${Math.round(f * 100)}%`; });
+    setTimeout(() => M.preload(['walker', 'jumper', 'flyer', 'shooter', 'brummbaron']), 300);
     const ENEMY_ANIM = { walker: 'move', jumper: 'move', flyer: 'move', shooter: 'idle' };
     A.setProviders({
       hero: (id, anim, frame, n, w, h) => M.portrait(id, anim, frame, n, w, h),
-      enemy: (kind, frame, w, h) => M.portrait(kind, ENEMY_ANIM[kind] || 'idle', frame, 2, w, h, 0.5),
-      boss: (kind, p, w, h) => M.portrait(kind, p === 'stunned' ? 'stunned' : 'idle', 0, 1, w, h, 0.5),
+      enemy: (kind, frame, w, h) => (M.loaded(kind) ? M.portrait(kind, ENEMY_ANIM[kind] || 'idle', frame, 2, w, h, 0.5) : null),
+      boss: (kind, p, w, h) => (M.loaded(kind) ? M.portrait(kind, p === 'stunned' ? 'stunned' : 'idle', 0, 1, w, h, 0.5) : null),
     });
   } catch (e) { console.warn('3D-Porträts nicht verfügbar', e); }
   setTimeout(() => {
     splash.classList.add('gone');
     setTimeout(() => splash.remove(), 500);
-    if (store.get().introSeen) showMenu();
-    else {
-      // Erste Berührung schaltet den Ton frei, dann startet die Einführung
-      show('tap');
-      $('#s-tap').onclick = () => { audio.unlock(); showIntro(false); };
-    }
-  }, 600);
+    // Beim Start: Wer spielt? (die erste Berührung schaltet auch den Ton frei)
+    showPlayers();
+  }, 150);
 }
 
 window.__pfoten = { store, LEVELS, startGame: (id, r) => startGame(id, r), get game() { return game; } };

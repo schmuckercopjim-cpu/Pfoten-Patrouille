@@ -107,3 +107,10 @@ Legende: `#` Boden · `%` Block · `=` Plattform · `H` Leiter · `T` Trampolin 
 **Bei jeder Änderung:** `VERSION` in `js/config.js` **und** `sw.js` erhöhen, neue Dateien in `sw.js` → `FILES` eintragen.
 
 Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8000` öffnen.
+
+## Neu in 2.1
+- **Mehrere Spieler:** Beim Start „Wer spielt?“ – jeder Spieler hat eigenen Fortschritt.
+- **Weiterspielen:** Das Spiel speichert alle 4 Sekunden und beim Schließen der App die genaue Position; im Menü „▶ Weiterspielen“.
+- **Schauplätze in Klosterneuburg:** Stadtplatz & Niedermarkt, Rathausplatz, Happyland in der Au, Kierling & Kierlingbach, Leopoldsberg – der Ort wird beim Levelstart angezeigt.
+- **Freischaltung:** Mieze ab 5 Sternen, Piep ab 9 Sternen plus 1 geheimer Pfotenmarke.
+- **Schnellerer Start:** Nur die drei Helden werden vorab geladen, der Rest im Hintergrund.
