@@ -1,0 +1,479 @@
+// Menüs, Bildschirme und App-Steuerung (Service Worker, Updates).
+import { VERSION, HEROES, HERO_IDS, BOSS_NAMES } from './config.js';
+import { CAMPAIGN, LEVELS } from './data.js';
+import * as A from './art.js';
+import * as audio from './audio.js';
+import * as store from './storage.js';
+import { Intro } from './intro.js';
+import { Game } from './game/game.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const ORDER = CAMPAIGN.books.flatMap((b) => b.chapters);
+let game = null;
+let intro = null;
+let waitingWorker = null;
+
+// ------------------------------------------------------------ Kampagne
+const isUnlocked = (id, d = store.get()) => {
+  const i = ORDER.indexOf(id);
+  if (i < 0) return false;
+  if (i === 0 || d.progress[id]?.completed) return true;
+  return !!d.progress[ORDER[i - 1]]?.completed;
+};
+const nextPlayable = () => ORDER.find((id) => isUnlocked(id) && !store.get().progress[id]?.completed) || ORDER[ORDER.length - 1];
+const bookOf = (id) => CAMPAIGN.books.find((b) => b.chapters.includes(id));
+const code = (id) => { const bi = CAMPAIGN.books.findIndex((b) => b.chapters.includes(id)); return `${bi + 1}-${CAMPAIGN.books[bi].chapters.indexOf(id) + 1}`; };
+const starCount = (id) => LEVELS[id].rows.join('').split('*').length - 1;
+const fmtTime = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ------------------------------------------------------------ Bildschirme
+function show(name) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === `s-${name}`));
+  document.body.dataset.screen = name;
+}
+
+function menuMusic() {
+  const m = audio.currentMusic();
+  if (!m || m.startsWith('level') || m === 'boss' || m === 'sieg' || m === 'intro') audio.playMusic('menu');
+}
+
+function heroCanvas(id, anim = 'idle', scale = 1.4, flip = false, dark = false) {
+  const frames = A.heroFrames(id, anim);
+  const c = A.toCanvas(frames[0], scale);
+  if (flip) c.style.transform = 'scaleX(-1)';
+  if (dark) c.style.filter = 'brightness(0.15)';
+  if (frames.length > 1) {
+    let i = 0;
+    const g = c.getContext('2d');
+    const iv = setInterval(() => {
+      if (!c.isConnected) { clearInterval(iv); return; }
+      i = (i + 1) % frames.length;
+      g.clearRect(0, 0, c.width, c.height);
+      g.drawImage(frames[i].img, 0, 0, c.width, c.height);
+    }, A.HERO_ANIMS[anim].t * 1000);
+  }
+  return c;
+}
+
+function starsHtml(stars, size = 34) {
+  return [0, 1, 2].map((i) => `<span class="star ${stars[i] ? 'on' : ''}" style="font-size:${size}px">★</span>`).join('');
+}
+
+// ------------------------------------------------------------ Hauptmenü
+function showMenu() {
+  stopGame();
+  const d = store.get(), t = store.totals();
+  const totalStars = ORDER.reduce((a, id) => a + starCount(id), 0);
+  let info = '';
+  if (d.resume && LEVELS[d.resume.levelId]) info = `Checkpoint: ${code(d.resume.levelId)} ${LEVELS[d.resume.levelId].title}`;
+  else { const n = nextPlayable(); info = `Nächstes Kapitel: ${code(n)} ${LEVELS[n].title}`; }
+  const el = $('#s-menu');
+  el.innerHTML = `
+    <h1 class="title wobble">DIE PFOTEN-PATROUILLE</h1>
+    <p class="subtitle">Das große Comic-Jump'n'Run</p>
+    <div class="menu-grid">
+      <button class="btn green" data-a="start">SPIEL STARTEN</button>
+      <button class="btn orange" data-a="adventure">ABENTEUER</button>
+      <button class="btn blue" data-a="levels">LEVEL AUSWÄHLEN</button>
+      <button class="btn purple" data-a="heroes">CHARAKTERE</button>
+      <button class="btn red" data-a="story">GESCHICHTE</button>
+      <button class="btn grey" data-a="settings">EINSTELLUNGEN</button>
+    </div>
+    <p class="info">${esc(info)}</p>
+    <div class="install-hint" hidden>📲 Als App installieren: in Safari auf <b>Teilen</b> ⬆︎ und dann <b>„Zum Home-Bildschirm“</b> tippen.</div>
+    <div class="update-hint" hidden><button class="btn small green" data-a="update">✨ Neue Version installieren</button></div>
+    <div class="menu-heroes"></div>
+    <p class="stats">Sterne ${t.stars}/${totalStars} · Münzen ${t.coins} · Geheimnisse ${t.secrets}/${ORDER.length}</p>
+    <p class="version">Offline · Version ${VERSION}</p>`;
+  const heroes = el.querySelector('.menu-heroes');
+  [['bello', false], ['piep', false], ['mieze', true]].forEach(([id, flip]) => {
+    const unlocked = d.unlockedHeroes.includes(id);
+    const wrap = document.createElement('div');
+    wrap.className = 'menu-hero';
+    wrap.appendChild(heroCanvas(id, 'idle', id === 'piep' ? 1.9 : 1.5, flip, !unlocked));
+    if (!unlocked) wrap.insertAdjacentHTML('beforeend', '<span class="q">?</span>');
+    heroes.appendChild(wrap);
+  });
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!standalone && /iPad|iPhone|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document) el.querySelector('.install-hint').hidden = false;
+  if (waitingWorker) el.querySelector('.update-hint').hidden = false;
+  show('menu');
+  menuMusic();
+}
+
+function continueGame() {
+  const d = store.get();
+  if (d.resume && LEVELS[d.resume.levelId]) startGame(d.resume.levelId, true);
+  else showChapter(nextPlayable());
+}
+
+// ------------------------------------------------------------ Abenteuer & Level
+function showAdventure(bookIndex = null) {
+  const el = $('#s-adventure');
+  if (bookIndex == null) {
+    el.innerHTML = `<button class="btn back" data-a="menu">◀ ZURÜCK</button><h1 class="title">ABENTEUER AUSWÄHLEN</h1>
+      <div class="books">${CAMPAIGN.books.map((b, i) => {
+        const open = isUnlocked(b.chapters[0]);
+        const done = b.chapters.filter((id) => store.progress(id).completed).length;
+        const st = b.chapters.reduce((a, id) => a + store.progress(id).stars.filter(Boolean).length, 0);
+        const max = b.chapters.reduce((a, id) => a + starCount(id), 0);
+        return `<button class="book ${open ? '' : 'locked'}" data-book="${i}" style="--c:${open ? b.color : '#9ea3ad'}">
+          <span class="book-title">${esc(b.title.toUpperCase())}</span><span class="book-sub">${esc(b.subtitle)}</span>
+          <span class="book-art" data-boss="${b.chapters.map((id) => LEVELS[id].boss).find(Boolean) || ''}"></span>
+          <span class="book-info">${open ? `Kapitel ${done}/${b.chapters.length} · Sterne ${st}/${max}` : '🔒 Erst das vorige Buch beenden'}</span></button>`;
+      }).join('')}</div><p class="note">Weitere Bücher können als Leveldaten ergänzt werden.</p>`;
+    el.querySelectorAll('.book-art').forEach((s) => {
+      if (!s.dataset.boss) return;
+      const c = A.toCanvas(A.bossTex(s.dataset.boss, 'move1'), 0.75);
+      if (s.closest('.locked')) c.style.filter = 'brightness(0.15)';
+      s.appendChild(c);
+    });
+  } else {
+    const b = CAMPAIGN.books[bookIndex];
+    el.innerHTML = `<button class="btn back" data-a="adventure">◀ ZURÜCK</button>
+      <h1 class="title small">${esc(b.title)}: ${esc(b.subtitle)}</h1>
+      <div class="chapters">${b.chapters.map((id) => {
+        const L = LEVELS[id], p = store.progress(id), open = isUnlocked(id);
+        let detail = esc(L.mechanic);
+        if (p.bestTime != null) detail += ` · Bestzeit ${fmtTime(p.bestTime)}`;
+        if (p.secretFound) detail += ' · Geheimnis ✓';
+        return `<button class="chapter ${open ? '' : 'locked'}" data-chapter="${id}">
+          <span class="num">${L.chapter}</span>
+          <span class="ch-text"><b>${open ? '' : '🔒 '}${esc(L.title)}</b><small>${detail}</small></span>
+          <span class="ch-stars">${starsHtml(p.stars, 30)}${p.completed ? '<em>GESCHAFFT</em>' : ''}</span></button>`;
+      }).join('')}</div>`;
+  }
+  show('adventure');
+  menuMusic();
+}
+
+function showLevels() {
+  const el = $('#s-levels');
+  el.innerHTML = `<button class="btn back" data-a="menu">◀ ZURÜCK</button><h1 class="title">LEVEL AUSWÄHLEN</h1>
+    <div class="level-grid">${ORDER.map((id) => {
+      const L = LEVELS[id], p = store.progress(id), open = isUnlocked(id);
+      return `<button class="level ${open ? '' : 'locked'} ${L.boss ? 'boss' : ''}" data-chapter="${id}">
+        ${L.boss ? '<span class="tag">BOSS</span>' : ''}<span class="code">${open ? code(id) : '🔒'}</span>
+        <span class="lt">${esc(L.title)}</span><span>${starsHtml(p.stars, 26)}</span></button>`;
+    }).join('')}</div>`;
+  show('levels');
+  menuMusic();
+}
+
+// ------------------------------------------------------------ Figuren
+function showHeroes() {
+  const el = $('#s-heroes'), d = store.get();
+  el.innerHTML = `<button class="btn back" data-a="menu">◀ ZURÜCK</button><h1 class="title">WÄHLE DEINE FIGUR</h1><div class="hero-cards"></div>`;
+  const box = el.querySelector('.hero-cards');
+  for (const id of HERO_IDS) {
+    const h = HEROES[id], open = d.unlockedHeroes.includes(id), sel = d.selectedHero === id;
+    const card = document.createElement('button');
+    card.className = `hero-card ${open ? '' : 'locked'} ${sel ? 'selected' : ''}`;
+    card.dataset.hero = id;
+    card.innerHTML = `${sel ? '<span class="sel">AUSGEWÄHLT</span>' : ''}<div class="pic"></div>
+      <h2>${open ? h.name.toUpperCase() : '???'}</h2><p class="species">${h.species}</p>
+      <div class="desc">${open ? `<p>${esc(h.tagline)}</p><p class="traits">${h.traits.join(' · ')}</p><ul>${h.abilities.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`
+        : `<p>Noch nicht freigeschaltet.</p><p>${esc(h.unlockHint)}</p>`}</div>`;
+    card.querySelector('.pic').appendChild(heroCanvas(id, sel ? 'cheer' : 'idle', id === 'piep' ? 2.1 : 1.45, false, !open));
+    box.appendChild(card);
+  }
+  show('heroes');
+  menuMusic();
+}
+
+// ------------------------------------------------------------ Einstellungen
+function showSettings() {
+  const s = store.get().settings, el = $('#s-settings');
+  const slider = (key, label, min, max, step) => `<label class="row"><span>${label}</span>
+    <input type="range" data-set="${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}"></label>`;
+  el.innerHTML = `<button class="btn back" data-a="menu">◀ ZURÜCK</button><h1 class="title">EINSTELLUNGEN</h1>
+    <div class="panel-box settings">
+      ${slider('music', 'Musiklautstärke', 0, 1, 0.05)}
+      ${slider('sfx', 'Soundeffekte', 0, 1, 0.05)}
+      ${slider('sensitivity', 'Steuerungsempfindlichkeit', 0.5, 1.5, 0.05)}
+      ${slider('controlScale', 'Knopfgröße', 0.8, 1.3, 0.05)}
+      <div class="row buttons">
+        <button class="btn blue small" data-a="quality">Grafik: ${s.quality === 'schnell' ? 'SCHNELL (spart Akku)' : 'SCHARF'}</button>
+        <button class="btn blue small" data-a="fps">FPS-Anzeige: ${s.showFps ? 'AN' : 'AUS'}</button>
+      </div>
+      <div class="row buttons">
+        <button class="btn green small" data-a="story">EINFÜHRUNG ANSEHEN</button>
+        <button class="btn orange small" data-a="export">💾 SPIELSTAND SICHERN</button>
+        <button class="btn orange small" data-a="import">📂 SPIELSTAND LADEN</button>
+        <button class="btn red small" data-a="reset">SPIELSTAND ZURÜCKSETZEN</button>
+      </div>
+      ${waitingWorker ? '<div class="row buttons"><button class="btn green small" data-a="update">✨ Neue Version installieren</button></div>' : ''}
+      <p class="note">Version ${VERSION} · Tastatur: ← → laufen, ↑/Leertaste springen, X Aktion, C Spezial, P Pause</p>
+    </div>
+    <button class="btn purple" data-a="menu">ZURÜCK ZUM HAUPTMENÜ</button>`;
+  el.querySelectorAll('input[type=range]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      store.update((d) => { d.settings[inp.dataset.set] = parseFloat(inp.value); });
+      audio.applyVolumes();
+    });
+    inp.addEventListener('change', () => { if (inp.dataset.set === 'sfx') audio.play('coin'); });
+  });
+  show('settings');
+  menuMusic();
+}
+
+function confirmBox(text, yes, onYes) {
+  const o = $('#overlay');
+  o.innerHTML = `<div class="panel-box dialog"><p>${text}</p><div class="row buttons">
+    <button class="btn red" data-x="yes">${yes}</button><button class="btn green" data-x="no">NEIN</button></div></div>`;
+  o.hidden = false;
+  o.onclick = (e) => {
+    const x = e.target.closest('[data-x]')?.dataset.x;
+    if (!x) return;
+    audio.play('click');
+    o.hidden = true; o.innerHTML = '';
+    if (x === 'yes') onYes();
+  };
+}
+
+// ------------------------------------------------------------ Kapitel-Einführung
+function showChapter(id) {
+  const L = LEVELS[id], b = bookOf(id), d = store.get(), p = store.progress(id);
+  const names = L.characters.map((c) => HEROES[c]?.name).filter(Boolean).join(', ');
+  const el = $('#s-chapter');
+  const resume = d.resume && d.resume.levelId === id;
+  el.innerHTML = `<button class="btn back" data-a="book" data-book="${CAMPAIGN.books.indexOf(b)}">◀ ZURÜCK</button>
+    <p class="kicker">${esc(b.title.toUpperCase())} · KAPITEL ${L.chapter}</p>
+    <h1 class="title small">${esc(L.title)}</h1>
+    <div class="chapter-layout">
+      <div class="panel-box story">
+        <div class="caption-box">${esc(L.intro)}</div>
+        <p>${esc(L.summary)}</p>
+        <p><b>Mit dabei:</b> ${esc(names)}<br><b>Gegner:</b> ${esc(L.villains.join(', '))}<br><b>Besonderheit:</b> ${esc(L.mechanic)}
+        ${p.completed ? `<br><b>Geheimtipp:</b> ${esc(L.secretHint)}` : ''}</p>
+      </div>
+      <div class="side">
+        <div class="panel-box hero-pick"><h3>DEINE FIGUR</h3><div class="pic"></div><p class="hero-name"></p>
+          <button class="btn purple small" data-a="cycle" ${d.unlockedHeroes.length > 1 ? '' : 'disabled'}>FIGUR WECHSELN</button></div>
+        ${resume
+          ? `<button class="btn green" data-a="resume" data-id="${id}">AM CHECKPOINT WEITER</button><button class="btn orange small" data-a="play" data-id="${id}">NEU STARTEN</button>`
+          : `<button class="btn green big pulse" data-a="play" data-id="${id}">LOS GEHT'S!</button>`}
+      </div>
+    </div>`;
+  el.dataset.theme = L.theme;
+  const pic = () => {
+    const h = store.get().selectedHero;
+    const box = el.querySelector('.hero-pick .pic');
+    box.innerHTML = '';
+    box.appendChild(heroCanvas(h, 'idle', h === 'piep' ? 2 : 1.35));
+    el.querySelector('.hero-name').textContent = HEROES[h].name;
+  };
+  el._pic = pic;
+  pic();
+  show('chapter');
+  menuMusic();
+}
+
+// ------------------------------------------------------------ Spiel
+function startGame(id, resume = false) {
+  stopGame();
+  if (!resume) store.update((d) => { if (d.resume?.levelId === id) d.resume = null; });
+  show('game');
+  const canvas = $('#game-canvas');
+  game = new Game(canvas, {
+    levelId: id,
+    resume: resume ? store.get().resume : null,
+    onPause: () => showPause(),
+    onFinish: (r) => { stopGame(); showComplete(r); },
+  });
+  game.start();
+}
+
+function stopGame() {
+  if (game) { game.destroy(); game = null; }
+  $('#pause').hidden = true;
+}
+
+function showPause() {
+  const p = $('#pause');
+  p.innerHTML = `<div class="panel-box pause-box"><h1 class="title">PAUSE</h1><p>${esc(LEVELS[game.levelId].title)}</p>
+    <button class="btn green" data-p="resume">WEITER</button>
+    <button class="btn orange" data-p="restart">NEU STARTEN</button>
+    <button class="btn blue" data-p="chapters">KAPITELAUSWAHL</button>
+    <button class="btn purple" data-p="menu">HAUPTMENÜ</button></div>`;
+  p.hidden = false;
+}
+
+$('#pause').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-p]')?.dataset.p;
+  if (!a || !game) return;
+  audio.play('click');
+  const id = game.levelId;
+  if (a === 'resume') { $('#pause').hidden = true; game.resume(); }
+  else if (a === 'restart') { store.update((d) => { if (d.resume?.levelId === id) d.resume = null; }); startGame(id); }
+  else if (a === 'chapters') { stopGame(); showAdventure(CAMPAIGN.books.indexOf(bookOf(id))); }
+  else { stopGame(); showMenu(); }
+});
+
+// ------------------------------------------------------------ Kapitelabschluss
+function showComplete(r) {
+  const L = LEVELS[r.levelId], b = bookOf(r.levelId);
+  const next = ORDER[ORDER.indexOf(r.levelId) + 1];
+  const bookDone = b.chapters[b.chapters.length - 1] === r.levelId;
+  const el = $('#s-complete');
+  el.dataset.theme = L.theme;
+  el.innerHTML = `<h1 class="title pop">${L.boss ? 'BOSS BESIEGT!' : 'KAPITEL GESCHAFFT!'}</h1>
+    <div class="chapter-layout">
+      <div class="panel-box story">
+        <div class="big-stars">${[0, 1, 2].map((i) => `<span class="star ${r.stars[i] ? 'on' : ''}" style="animation-delay:${0.4 + i * 0.35}s">★</span>`).join('')}</div>
+        <p class="result">Münzen: ${r.coins} von ${r.totalCoins}<br>Zeit: ${fmtTime(r.time)}${r.newBest ? ' – Neue Bestzeit!' : ''}<br>
+        ${r.secretFound ? 'Geheime Pfotenmarke: gefunden!' : 'Geheime Pfotenmarke: noch versteckt …'}</p>
+        <div class="caption-box">${esc(L.outro)}</div>
+      </div>
+      <div class="side">
+        ${r.unlocked ? `<div class="burst">NEUE FIGUR:<br>${HEROES[r.unlocked].name.toUpperCase()}!</div>` : ''}
+        <div class="pic"></div>
+        <button class="btn green" data-a="${next ? 'chapter' : 'finale'}" data-id="${next || ''}">${!next ? 'ZUM FINALE' : bookDone ? 'NÄCHSTES BUCH' : 'WEITER'}</button>
+        <button class="btn orange small" data-a="play" data-id="${r.levelId}">NOCHMAL</button>
+        <button class="btn purple small" data-a="menu">HAUPTMENÜ</button>
+      </div>
+    </div>`;
+  const hero = r.unlocked || r.hero;
+  el.querySelector('.pic').appendChild(heroCanvas(hero, 'cheer', hero === 'piep' ? 2.4 : 1.6));
+  [0, 1, 2].forEach((i) => { if (r.stars[i]) setTimeout(() => audio.play('star'), 500 + i * 350); });
+  if (r.unlocked) setTimeout(() => audio.play(HEROES[r.unlocked].voice), 1200);
+  show('complete');
+}
+
+function showFinale() {
+  const o = $('#overlay');
+  o.innerHTML = `<div class="finale"><h1 class="title">ENDE … FÜR JETZT!</h1>
+    <p>Die Pfoten-Patrouille hat Pfotenhausen gerettet!<br>Sammle alle Sterne und Geheimnisse – und schau, ob neue Bücher dazukommen.</p>
+    <div class="finale-heroes"></div><button class="btn green" data-x="menu">HAUPTMENÜ</button></div>`;
+  HERO_IDS.forEach((id) => o.querySelector('.finale-heroes').appendChild(heroCanvas(id, 'cheer', id === 'piep' ? 2.4 : 1.6)));
+  o.hidden = false;
+  audio.play('fanfare');
+  o.onclick = (e) => { if (e.target.closest('[data-x]')) { o.hidden = true; o.innerHTML = ''; showMenu(); } };
+}
+
+// ------------------------------------------------------------ Einführung
+function showIntro(replay) {
+  stopGame();
+  show('intro');
+  $('#intro-skip').textContent = replay ? 'ZURÜCK' : 'ÜBERSPRINGEN ▶▶';
+  intro?.stop();
+  intro = new Intro($('#s-intro'), () => finishIntro());
+  intro.start();
+}
+function finishIntro() {
+  intro?.stop();
+  intro = null;
+  if (!store.get().introSeen) store.update((d) => { d.introSeen = true; });
+  showMenu();
+}
+
+// ------------------------------------------------------------ Klicks (zentral)
+document.addEventListener('click', async (e) => {
+  audio.unlock();
+  const t = e.target.closest('[data-a],[data-book],[data-chapter],[data-hero]');
+  if (!t || t.disabled) return;
+  if (t.classList.contains('locked')) {
+    audio.play('hurt', 0.4);
+    t.animate([{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 160 });
+    return;
+  }
+  audio.play('click');
+  if (t.dataset.hero) {
+    const id = t.dataset.hero;
+    store.update((d) => { d.selectedHero = id; });
+    audio.play(HEROES[id].voice);
+    showHeroes();
+    return;
+  }
+  if (t.dataset.chapter) { showChapter(t.dataset.chapter); return; }
+  const a = t.dataset.a;
+  if (!a && t.dataset.book != null) { showAdventure(+t.dataset.book); return; }
+  switch (a) {
+    case 'start': continueGame(); break;
+    case 'adventure': showAdventure(); break;
+    case 'book': showAdventure(+t.dataset.book); break;
+    case 'levels': showLevels(); break;
+    case 'heroes': showHeroes(); break;
+    case 'story': showIntro(true); break;
+    case 'settings': showSettings(); break;
+    case 'menu': showMenu(); break;
+    case 'play': startGame(t.dataset.id, false); break;
+    case 'resume': startGame(t.dataset.id, true); break;
+    case 'chapter': showChapter(t.dataset.id); break;
+    case 'finale': showFinale(); break;
+    case 'cycle': {
+      const d = store.get(), list = HERO_IDS.filter((h) => d.unlockedHeroes.includes(h));
+      const n = list[(list.indexOf(d.selectedHero) + 1) % list.length];
+      store.update((x) => { x.selectedHero = n; });
+      audio.play(HEROES[n].voice);
+      $('#s-chapter')._pic?.();
+      break;
+    }
+    case 'quality':
+      store.update((d) => { d.settings.quality = d.settings.quality === 'schnell' ? 'scharf' : 'schnell'; });
+      showSettings(); break;
+    case 'fps': store.update((d) => { d.settings.showFps = !d.settings.showFps; }); showSettings(); break;
+    case 'export': store.exportFile(); break;
+    case 'import': {
+      const ok = await store.importFile();
+      confirmBox(ok ? 'Spielstand geladen! ✔' : 'Diese Datei ist kein Spielstand.', 'OK', () => {});
+      $('#overlay [data-x=no]')?.remove();
+      showSettings();
+      break;
+    }
+    case 'reset':
+      confirmBox('Wirklich den ganzen Spielstand löschen?<br>Sterne, Münzen und freigeschaltete Figuren gehen verloren.', 'JA, LÖSCHEN', () => { store.resetProgress(); showMenu(); });
+      break;
+    case 'update':
+      waitingWorker?.postMessage('SKIP_WAITING');
+      break;
+  }
+});
+$('#intro-skip').addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); audio.play('click'); finishIntro(); });
+
+// iPad: Doppeltipp-Zoom und Kontextmenüs vermeiden
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('touchstart', () => audio.unlock(), { passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) audio.suspend(); else audio.resume(); });
+
+// ------------------------------------------------------------ Service Worker
+function registerSW() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const check = () => { if (reg.waiting && navigator.serviceWorker.controller) { waitingWorker = reg.waiting; if (document.body.dataset.screen === 'menu') showMenu(); } };
+    check();
+    reg.addEventListener('updatefound', () => {
+      reg.installing?.addEventListener('statechange', check);
+    });
+  }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded || game) return;
+    reloaded = true;
+    location.reload();
+  });
+}
+
+// ------------------------------------------------------------ Start
+async function boot() {
+  store.load();
+  A.setQuality(Math.min(2, window.devicePixelRatio || 1) >= 2 ? 2 : 1.5);
+  await A.loadOverrides();
+  registerSW();
+  const splash = $('#splash');
+  setTimeout(() => {
+    splash.classList.add('gone');
+    setTimeout(() => splash.remove(), 500);
+    if (store.get().introSeen) showMenu();
+    else {
+      // Erste Berührung schaltet den Ton frei, dann startet die Einführung
+      show('tap');
+      $('#s-tap').onclick = () => { audio.unlock(); showIntro(false); };
+    }
+  }, 600);
+}
+
+window.__pfoten = { store, LEVELS, startGame: (id) => startGame(id), get game() { return game; } };
+boot();

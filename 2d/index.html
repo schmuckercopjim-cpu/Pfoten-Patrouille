@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Die Pfoten-Patrouille</title>
+<meta name="description" content="Kinderfreundliches Comic-Jump'n'Run für das iPad: Bello, Mieze und Piep retten Pfotenhausen vor Professor Zahnrads Robotern. Werbefrei und offline spielbar.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pfoten-Patrouille">
+<meta name="theme-color" content="#3b80e8">
+<meta name="color-scheme" content="light">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/icons/icon-180.png">
+<link rel="apple-touch-startup-image" href="assets/icons/splash-2048x1536.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="assets/icons/splash-1536x2048.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div id="splash"><img src="assets/icons/icon-512.png" alt=""><p>DIE PFOTEN-PATROUILLE</p></div>
+
+<main id="app">
+  <section class="screen" id="s-tap"><div class="tap-box"><h1 class="title wobble">DIE PFOTEN-PATROUILLE</h1><p class="subtitle">Tippe zum Starten</p><span class="tap-paw">🐾</span></div></section>
+  <section class="screen" id="s-intro">
+    <div class="intro-stage"></div>
+    <span class="intro-page"></span>
+    <span class="intro-hint">Tippen = nächstes Bild</span>
+    <button class="btn blue small" id="intro-skip">ÜBERSPRINGEN ▶▶</button>
+  </section>
+  <section class="screen menu-bg" id="s-menu"></section>
+  <section class="screen menu-bg" id="s-adventure"></section>
+  <section class="screen menu-bg" id="s-levels"></section>
+  <section class="screen menu-bg" id="s-heroes"></section>
+  <section class="screen menu-bg dim" id="s-settings"></section>
+  <section class="screen menu-bg dim" id="s-chapter"></section>
+  <section class="screen menu-bg dim" id="s-complete"></section>
+  <section class="screen" id="s-game"><canvas id="game-canvas"></canvas><div id="pause" hidden></div></section>
+</main>
+<div id="overlay" hidden></div>
+<div id="rotate"><span>📱↻</span><p>Bitte das iPad quer halten</p></div>
+
+<noscript>Dieses Spiel braucht JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

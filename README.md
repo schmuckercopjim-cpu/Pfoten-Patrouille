@@ -1,0 +1,109 @@
+# 🐾 DIE PFOTEN-PATROUILLE 3D
+
+Ein werbefreies, kinderfreundliches 3D-Jump'n'Run (2.5D) für das iPad, das in **Klosterneuburg bei Wien** spielt – als Web-App, die man wie eine echte App
+auf den Home-Bildschirm legen kann. Ohne Tracking, ohne In-App-Käufe, ohne Registrierung, offline spielbar.
+
+▶ **Spielen:** https://schmuckercopjim-cpu.github.io/pfoten-patrouille/
+
+Bello (Hund), Mieze (Katze) und Piep (Ratte) sind die Pfoten-Patrouille. Sie retten Klosterneuburg vor den
+außer Kontrolle geratenen Aufräumrobotern von Professor Zahnrad – vom Stadtplatz über die Dächer am
+Rathausplatz, eine Fabrikhalle in der Au und den Kierlingbach bis hinauf auf den Leopoldsberg.
+Im Hintergrund: das Stift mit Kaiserkrone- und Erzherzogshut-Kuppel, die Stiftskirche, Donau, Weingärten
+und der Kahlenberg. Die Figuren und vieles mehr sind frei lizenzierte (CC0) 3D-Modelle – siehe **CREDITS.md**.
+Die 2D-Comic-Version liegt im Ordner `2d/` (https://schmuckercopjim-cpu.github.io/pfoten-patrouille/2d/).
+
+---
+
+## Als App installieren (iPad)
+
+1. Den Link oben in **Safari** öffnen.
+2. Auf **Teilen** ⬆︎ tippen → **„Zum Home-Bildschirm“** → **Hinzufügen**.
+3. Ab jetzt startet das Spiel über das Pfoten-Symbol im Vollbild – auch **im Flugmodus**.
+
+Updates werden im Hintergrund geladen. Ist eine neue Version bereit, erscheint im Hauptmenü
+„✨ Neue Version installieren“ – sie wird nie mitten in einem Level aktiv.
+
+## Steuerung
+
+| | iPad | Tastatur | Controller |
+|---|---|---|---|
+| Laufen | ◀ ▶ links unten (Daumen darf gleiten) | ← → / A D | Steuerkreuz / Stick |
+| Springen (halten = höher) | grüner Knopf | ↑ / W / Leertaste | A |
+| Aktion / Angriff | oranger Knopf | X / J / ↓ | X / R2 |
+| Spezialfähigkeit | lila Knopf | C / K / Shift | Y / B / L2 |
+| Pause | ❚❚ oben rechts | P / Esc | Menü |
+
+Leitern: Springen halten = hoch, Aktion halten = runter. Im Wasser: Springen = Schwimmzug.
+
+## Figuren
+
+* **Bello** – Doppelsprung, Schnapp-Sprint, *Schnüffeln* zeigt Gegner und Geheimwände
+* **Mieze** – hoher Sprung, Wandklettern & Wandsprung, Pfotenhieb, *Rutscher* durch enge Öffnungen
+  (frei nach Buch 1, Kapitel 1)
+* **Piep** – so klein, dass sie durch Tunnel passt, gleitet, Quiek-Welle, *Käseköder* lenkt Gegner ab
+  (frei nach Buch 1, Kapitel 2)
+
+## Inhalt
+
+* Animierte Comic-Einführung (9 Bilder, ca. 1½ Minuten) – beim ersten Start, danach über „GESCHICHTE“
+* **Buch 1 – Chaos in Klosterneuburg:** Stadtplatz, Dächer am Rathausplatz, Spielzeugfabrik in der Au – Boss **Robo-Rumpel**
+* **Buch 2 – Gewitter über dem Leopoldsberg:** Kierlingbach, Leopoldsberg – Boss **Brummbaron**
+* Plattformen, Abgründe, bewegliche Plattformen & Aufzüge, Leitern, Trampoline, Wasser, Stacheln,
+  Schlüssel & Türen, Geheimwände, versteckte Räume, Checkpoints
+* 4 Gegnertypen, 2 Bosse mit je 3 Phasen
+* Je Kapitel 3 Sterne, Münzen, eine geheime Pfotenmarke und eine Bestzeit
+* Kinderfreundlich: Nach einem Fehler geht es am letzten Checkpoint weiter, Herzen werden aufgefüllt
+
+## Spielstand
+
+Wird automatisch im Browser gespeichert (mit Sicherungskopie). „SPIEL STARTEN“ macht am letzten Checkpoint weiter.
+Unter **Einstellungen → 💾 Spielstand sichern** lässt er sich als Datei exportieren und mit
+**📂 Spielstand laden** wiederherstellen – empfehlenswert, weil iPadOS Website-Daten selten löschen kann.
+
+## Einstellungen
+
+Musik, Soundeffekte, Steuerungsempfindlichkeit, Knopfgröße, Grafik (SCHARF mit Schatten / SCHNELL ohne Schatten – bei Ruckeln auf dem iPad 6 wählen),
+FPS-Anzeige, Einführung ansehen, Spielstand sichern / laden / zurücksetzen.
+
+---
+
+## Technik
+
+HTML5 + JavaScript (ES-Module), **three.js** (WebGL 2) für die 3D-Welt, Canvas 2D für Anzeige und Knöpfe, Web Audio, Service Worker. Alles liegt lokal im Ordner – kein Build-Schritt, keine Internetverbindung nötig. Braucht iPadOS 15 oder neuer.
+
+```
+pfoten-patrouille/
+  index.html, manifest.webmanifest, sw.js (Offline-Cache)
+  css/style.css
+  js/main.js        Menüs, Bildschirme, Updates
+  js/config.js      Version, Physik, Figurenwerte
+  js/data.js        Kampagne + Level (erzeugt von tools/build_levels.py)
+  js/art.js         prozedurale Comic-Grafik (Figuren, Gegner, Kacheln, Hintergründe)
+  js/intro.js       Comic-Einführung
+  js/audio.js       Musik & Effekte (Web Audio)
+  js/storage.js     Spielstand
+  js/game/          world.js (Level & Kollision), entities.js (Figuren, Gegner, Bosse), game.js (Spiellogik)
+  js/game3d/        game3d.js (3D-Spiel), world3d.js (3D-Welt), landmarks.js (Klosterneuburg), textures.js
+  js/assets3d.js    Laden der 3D-Modelle, Animationen, 3D-Porträts für Menüs
+  js/three/         three.js (MIT)
+  assets/models/    3D-Modelle (CC0)
+  assets/audio/     selbst synthetisierte Musik & Effekte (AAC)
+  assets/icons/     App-Symbol, Startbilder
+  assets/art/       optionale Ersatzgrafiken (siehe unten)
+  tools/            build_levels.py, validate_levels.py
+```
+
+**Neue Level:** In `tools/build_levels.py` ein Level aus 16-zeiligen ASCII-Segmenten bauen, in `LEVELS` und
+`CAMPAIGN` eintragen, dann `python3 tools/build_levels.py && python3 tools/validate_levels.py`.
+Der Validator prüft, ob Ziel, Sterne, Schlüssel und Geheimnisse erreichbar sind.
+Legende: `#` Boden · `%` Block · `=` Plattform · `H` Leiter · `T` Trampolin · `~` Wasser · `^` Stacheln ·
+`x` Geheimwand · `D` Tür · `S` Start · `E` Ziel · `P` Checkpoint · `o` Münze · `*` Stern (3 je Level) ·
+`K` Schlüssel · `$` Geheimobjekt · `g j f k` Gegner · `M----` / `V` + `|` bewegliche Plattformen ·
+`[` `]` `R` Bossarena und Boss.
+
+**Grafiken austauschen:** PNG mit dem Texturschlüssel (z. B. `hero_bello_run_0.png`, `enemy_walker_0_false.png`,
+`tile_stadt_block.png`) in `assets/art/` legen und den Schlüssel in `assets/art/overrides.json` eintragen.
+
+**Bei jeder Änderung:** `VERSION` in `js/config.js` **und** `sw.js` erhöhen, neue Dateien in `sw.js` → `FILES` eintragen.
+
+Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8000` öffnen.

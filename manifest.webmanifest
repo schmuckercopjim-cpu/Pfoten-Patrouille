@@ -1,0 +1,17 @@
+{
+  "name": "Die Pfoten-Patrouille 3D",
+  "short_name": "Pfoten 3D",
+  "description": "Kinderfreundliches 3D-Jump'n'Run in Klosterneuburg – werbefrei und offline spielbar.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#3b80e8",
+  "theme_color": "#3b80e8",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
