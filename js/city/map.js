@@ -123,8 +123,41 @@ export function cutDepth(x, z) {
 }
 
 /** Geländehöhe ohne Bachgraben und ohne Hohlweg (für Straßen auf Brücken) */
+// Ebene Straßenzüge, die das grobe 60-m-Höhenraster fälschlich über den Stiftshang führt:
+// Wiener Straße vom Kreisverkehr bis zum Niedermarkt ist in Wirklichkeit flach (Donauufer).
+const FLAT = [{ pts: [[300, 306], [268, 274], [262, 262], [256, 199], [92, -114], [60, -160], [40, -189], [29, -206]], inner: 13, outer: 22 }];
+for (const f of FLAT) {
+  f.len = [0]; for (let i = 1; i < f.pts.length; i++) f.len.push(f.len[i - 1] + Math.hypot(f.pts[i][0] - f.pts[i - 1][0], f.pts[i][1] - f.pts[i - 1][1]));
+  f.h0 = demAt(...f.pts[0]); f.h1 = demAt(...f.pts[f.pts.length - 1]);
+  const xs = f.pts.map((p) => p[0]), zs = f.pts.map((p) => p[1]), m = f.inner + f.outer;
+  f.box = [Math.min(...xs) - m, Math.max(...xs) + m, Math.min(...zs) - m, Math.max(...zs) + m];
+}
+function flatten(x, z, h) {
+  for (const f of FLAT) {
+    if (x < f.box[0] || x > f.box[1] || z < f.box[2] || z > f.box[3]) continue;
+    let bd = Infinity, bs = 0;
+    for (let i = 0; i < f.pts.length - 1; i++) {
+      const [ax, az] = f.pts[i], [bx, bz] = f.pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d < bd) { bd = d; bs = f.len[i] + t * Math.sqrt(L2); }
+    }
+    if (bd >= f.inner + f.outer) continue;
+    const total = f.len[f.len.length - 1];
+    if (bs <= 0.01 || bs >= total - 0.01) { // an den Enden weich auslaufen
+      const e = bs <= 0.01 ? f.pts[0] : f.pts[f.pts.length - 1]; bd = Math.max(bd, Math.hypot(x - e[0], z - e[1]));
+      if (bd >= f.inner + f.outer) continue;
+    }
+    const flat = f.h0 + (f.h1 - f.h0) * (bs / total);
+    const k = bd <= f.inner ? 1 : 1 - (bd - f.inner) / f.outer, kk = k * k * (3 - 2 * k);
+    h = h + (flat - h) * kk;
+  }
+  return h;
+}
+
+export function flatDist(x, z) { let d = Infinity; for (const f of FLAT) d = Math.min(d, distToPolyline(x, z, f.pts)); return d; }
+
 export function surface(x, z) {
-  let h = demAt(x, z);
+  let h = flatten(x, z, demAt(x, z));
   // außerhalb des Messrasters: sanft weiter (Wienerwald im Süden/Westen steigt, Donau im Norden fällt)
   const ox = Math.max(0, Math.abs(x) - 690), oz = Math.max(0, z - 450), on = Math.max(0, -450 - z);
   h += ox * 0.03 + oz * 0.06 - Math.min(4, on * 0.02);

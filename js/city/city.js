@@ -854,19 +854,21 @@ export class CityMode {
       if (b.k === 'platform') continue;
       const kind = b.k === 'hedge' ? 'hedge' : b.k === 'fence' ? 'fence' : 'wall';
       const h = kind === 'fence' ? 1.3 : kind === 'hedge' ? 1.6 : b.k === 'retaining_wall' ? 2.2 : 2;
+      const low = kind === 'wall' && b.p.some(([x, z]) => MAP.flatDist(x, z) < 14); // Mauer zum Stift entlang der Wiener Straße: max. 1,5 m
       const th = kind === 'fence' ? 0.05 : kind === 'hedge' ? 0.9 : 0.5;
       for (let i = 0; i < b.p.length - 1; i++) {
         const [ax, az] = b.p[i], [bx, bz] = b.p[i + 1], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.3) continue;
         const ya = height(ax, az), yb = height(bx, bz), y = Math.min(ya, yb);
-        const g = new THREE.BoxGeometry(L, h + Math.abs(ya - yb) + 1, th);
-        g.translate(0, (h + Math.abs(ya - yb) + 1) / 2 - 1, 0);
+        const hh = low ? 1.4 : h;
+        const g = new THREE.BoxGeometry(L, hh + Math.abs(ya - yb) + 1, th);
+        g.translate(0, (hh + Math.abs(ya - yb) + 1) / 2 - 1, 0);
         g.rotateY(-Math.atan2(bz - az, bx - ax));
         g.translate((ax + bx) / 2, y, (az + bz) / 2);
-        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * L / 3, uv.getY(k) * h / 3);
+        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * L / 3, uv.getY(k) * hh / 3);
         geos[kind].push(g);
         const th2 = Math.atan2(bz - az, bx - ax);
-        this.addBox((ax + bx) / 2, (az + bz) / 2, L / 2, th / 2 + 0.12, -th2, Math.max(ya, yb) + h - 0.3);
+        this.addBox((ax + bx) / 2, (az + bz) / 2, L / 2, th / 2 + 0.12, -th2, Math.max(ya, yb) + hh - 0.3);
       }
     }
     for (const [k, list] of Object.entries(geos)) if (list.length) {
@@ -1449,6 +1451,17 @@ export class CityMode {
 
   buildLamps() {
     this.lamps = [];
+    // Kreisverkehre: Mittelpunkt und Radius (Laternen nur außen am Rand, nie auf der Fahrbahn oder Mittelinsel)
+    const rings = [];
+    for (const rd of this.roadList) if (rd.rb) {
+      let r = rings.find((q) => rd.p.some(([x, z]) => Math.hypot(x - q.x, z - q.z) < 40));
+      if (!r) { r = { pts: [] }; rings.push(r); }
+      r.pts.push(...rd.p); r.x = r.pts.reduce((a, p) => a + p[0], 0) / r.pts.length; r.z = r.pts.reduce((a, p) => a + p[1], 0) / r.pts.length; r.w = rd.w;
+    }
+    for (const r of rings) r.r = r.pts.reduce((a, p) => a + Math.hypot(p[0] - r.x, p[1] - r.z), 0) / r.pts.length;
+    const DRIVE = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'service', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'];
+    const badSpot = (x, z) => rings.some((r) => Math.hypot(x - r.x, z - r.z) < r.r + r.w / 2 + 0.6)
+      || this.roadsAt(x, z).some((rd) => DRIVE.includes(rd.t) && !rd.bridge) || this.roadAt(x, z, 0.3)?.t && DRIVE.includes(this.roadAt(x, z, 0.3).t);
     for (const rd of this.roadList) {
       if (!rd.path || rd.deck || rd.id === 'hkstiege') continue;
       const town = Math.abs(rd.p[0][0]) < 620 && rd.p[0][1] > -420 && rd.p[0][1] < 440;
@@ -1458,12 +1471,12 @@ export class CityMode {
       for (let s0 = 6; s0 < rd.path.total - 3; s0 += spacing) {
         const p = rd.path.at(s0), off = rd.w / 2 + 0.9;
         const x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
-        if (this.blocked(x, z, 0.3)) { side = -side; continue; }
+        if (this.blocked(x, z, 0.3) || badSpot(x, z)) { side = -side; continue; }
         this.lamps.push({ x, z, y: height(x, z), yaw: Math.atan2(p.tz * side, -p.tx * side) });
         side = -side;
       }
     }
-    for (const f of this.data.furn || []) if (f.k === 'lamp' && !this.lamps.some((l) => Math.hypot(l.x - f.x, l.z - f.z) < 6)) this.lamps.push({ x: f.x, z: f.z, y: height(f.x, f.z), yaw: 0 });
+    for (const f of this.data.furn || []) if (f.k === 'lamp' && !badSpot(f.x, f.z) && !this.lamps.some((l) => Math.hypot(l.x - f.x, l.z - f.z) < 6)) this.lamps.push({ x: f.x, z: f.z, y: height(f.x, f.z), yaw: 0 });
     const pole = new THREE.CylinderGeometry(0.07, 0.1, 5, 6); pole.translate(0, 2.5, 0);
     const head = new THREE.BoxGeometry(0.5, 0.18, 0.35); head.translate(0, 5, 0.45);
     const arm = new THREE.BoxGeometry(0.06, 0.06, 0.6); arm.translate(0, 5.05, 0.25);

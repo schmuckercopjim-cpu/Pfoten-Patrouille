@@ -149,6 +149,7 @@ for wid, (ids, t) in ways.items():
         if t.get('name'): r['name'] = t['name']
         if t.get('bridge') and t['bridge'] != 'no': r['bridge'] = 1
         if t.get('tunnel') and t['tunnel'] != 'no': r['tunnel'] = 1
+        if t.get('junction') in ('roundabout', 'circular'): r['rb'] = 1
         roads.append(r)
     kind = None
     if t.get('leisure') in ('park', 'garden', 'playground', 'dog_park') or t.get('landuse') in ('grass', 'village_green', 'meadow', 'recreation_ground', 'allotments') or t.get('natural') in ('scrub', 'grassland'): kind = 'park'

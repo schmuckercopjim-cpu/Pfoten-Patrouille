@@ -180,3 +180,8 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Begehbarer Lebensmittelmarkt am Standort aus OSM (Niedermarkt-Nähe): Schaufensterfront, Regalgänge, Kühlregale, Feinkost-Theke, Kassen, Einkaufswagen, Kundschaft. Neutrales Schild ohne Markenlogo.
 - Realistischere Autos: Kleinwagen, Limousine, Kombi, SUV, Kastenwagen nach echten Seitenprofilen (mit Radausschnitten, Scheiben, Spiegeln, Kennzeichen).
 
+
+## 2.9.1 – Wiener Straße
+- Wiener Straße vom Kreisverkehr bis zum Niedermarkt ist jetzt eben (das grobe Höhenraster hatte dort einen Hügel erzeugt).
+- Mauer zum Stift entlang der Wiener Straße auf 1,4 m Höhe begrenzt.
+- Straßenlaternen nur noch am Fahrbahnrand: keine Laternen mehr auf Fahrbahnen oder auf der Mittelinsel von Kreisverkehren.
