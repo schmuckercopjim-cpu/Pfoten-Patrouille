@@ -197,3 +197,7 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Passanten gehen natürlicher: Becken und Oberkörper drehen mit, Knie federn, Füße rollen ab, Arme schwingen locker – jede Person mit eigenem Gang.
 - Kierlingbach: Wege am Ufer liegen jetzt auf der Böschung statt in der Luft; Brücken nur bei echten Querungen; Brückengeländer stehen nicht mehr quer im Weg; über Wasserflächen auf Wegen/Brücken kommt man durch.
 
+## 2.9.5 – Johannesbrücke & Fassaden
+- Brücke über die Hundskehle an die echte Stelle der Johannesbrücke (OSM) verlegt: von der Albrechtsbergergasse / Hohenstauffenplatz direkt in die Ortnergasse, nicht mehr an einem Haus. Bogen breiter (schräge Querung), Durchfahrt unten bleibt frei.
+- Fassaden: überall ein 0,9-m-Sockel, Fenster erst darüber; Eingangstüren beginnen am Boden. Geschoße zählen ab dem Gelände an jeder Hauswand – keine Fenster mehr im oder aus dem Boden, auch an Hanglagen.
+

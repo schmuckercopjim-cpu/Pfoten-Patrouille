@@ -557,7 +557,7 @@ export class CityMode {
 
   buildRoads() {
     this.roadList = this.data.roads.slice();
-    this.roadList.push({ id: 'hkb', t: 'pedestrian', w: MAP.HK_BRIDGE.w, p: [MAP.HK_BRIDGE.a, MAP.HK_BRIDGE.b], bridge: 1, name: MAP.HK_BRIDGE.name, deck: 1, cobble: 1 });
+    this.roadList.push({ id: 'hkb', t: 'pedestrian', w: 6, p: [MAP.HK_BRIDGE.a, MAP.HK_BRIDGE.b], bridge: 1, name: MAP.HK_BRIDGE.name, deck: 1, cobble: 1 });
     this.roadIndex();
     this.findCreekCrossings();
     const main = asphaltTex(), plain = asphaltPlain();

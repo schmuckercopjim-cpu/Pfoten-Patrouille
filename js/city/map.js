@@ -90,7 +90,7 @@ export function creekDist(x, z) {
 
 // Hohlweg „Hundskehle“ (nach Foto vom Rathausplatz): Rampe beginnt am Platz, führt unter einer steinernen
 // Bogenbrücke durch, die Ortnergasse und Albrechtsbergergasse verbindet; Stützmauern mit Eisengeländer.
-export const HK_CUT = { pts: [[-125, 184], [-145, 168], [-155, 160], [-187, 134], [-194, 127], [-196, 112]], depth: 6.5, half: 4.2, arch: 26, ramp: 24, tail: 55 };
+export const HK_CUT = { pts: [[-125, 184], [-145, 168], [-155, 160], [-187, 134], [-194, 127], [-196, 112]], depth: 6.5, half: 4.2, arch: 33, ramp: 24, tail: 55 }; // Bogen dort, wo die Johannesbrücke (OSM) den Hohlweg quert
 const HK_LEN = (() => { const L = [0]; for (let i = 1; i < HK_CUT.pts.length; i++) L.push(L[i - 1] + Math.hypot(HK_CUT.pts[i][0] - HK_CUT.pts[i - 1][0], HK_CUT.pts[i][1] - HK_CUT.pts[i - 1][1])); return L; })();
 /** Abstand zur Hohlweg-Achse und Position entlang (s) */
 export function hkProject(x, z) {
@@ -111,8 +111,9 @@ export function hkPoint(s0) {
   }
 }
 const ARCH = hkPoint(HK_CUT.arch);
-// Bogenbrücke quer über den Hohlweg (Deck 9 m breit, 20 m lang)
-export const HK_BRIDGE = { cx: ARCH.x, cz: ARCH.z, tx: ARCH.tx, tz: ARCH.tz, a: [ARCH.x + ARCH.tz * 10, ARCH.z - ARCH.tx * 10], b: [ARCH.x - ARCH.tz * 10, ARCH.z + ARCH.tx * 10], w: 9, name: 'Brücke über die Hundskehle' };
+// Bogenbrücke über den Hohlweg (schräg, wie in Wirklichkeit; Bogen 13 m tief)
+// Deck folgt der Johannesbrücke: von der Albrechtsbergergasse / Hohenstauffenplatz direkt in die Ortnergasse
+export const HK_BRIDGE = { cx: ARCH.x, cz: ARCH.z, tx: ARCH.tx, tz: ARCH.tz, a: [-157.5, 166.2], b: [-142, 160], w: 13, name: 'Johannesbrücke' };
 export function cutDepth(x, z) {
   if (x < -215 || x > -110 || z < 95 || z > 200) return 0;
   const { d, s } = hkProject(x, z);

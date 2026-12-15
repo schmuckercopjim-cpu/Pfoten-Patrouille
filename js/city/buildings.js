@@ -34,7 +34,7 @@ function facade(style, lit) {
           for (let b = 0; b <= TEX_BAYS; b += 2) { g.fillStyle = '#fbf3df'; g.fillRect(b * bw - 6, y0, 12, fh); g.fillStyle = 'rgba(0,0,0,0.07)'; g.fillRect(b * bw + 5, y0, 2, fh); }
         }
         for (let b = 0; b < TEX_BAYS; b++) {
-          const x0 = b * bw, ww = bw * 0.38, wx = x0 + (bw - ww) / 2, wy = y0 + fh * 0.2, wh = fh * (f === 0 ? 0.55 : 0.62);
+          const x0 = b * bw, ww = bw * 0.38, wx = x0 + (bw - ww) / 2, wy = y0 + fh * 0.2, wh = fh * (f === 0 ? 0.48 : 0.62);
           if (lit) { if (Math.random() < 0.35) { g.fillStyle = '#ffd99a'; g.fillRect(wx + 2, wy + 2, ww - 4, wh - 4); } continue; }
           g.fillStyle = '#fffaf0'; g.fillRect(wx - 5, wy - 5, ww + 10, wh + 10);                 // Fasche
           g.beginPath(); g.moveTo(wx - 9, wy - 6); g.lineTo(wx + ww / 2, wy - 18); g.lineTo(wx + ww + 9, wy - 6); g.closePath(); g.fill(); // Dreiecksgiebel
@@ -49,6 +49,11 @@ function facade(style, lit) {
     for (let f = 0; f < TEX_FLOORS; f++) {
       const y0 = h - (f + 1) * fh; // Geschoß 0 = unten im Bild (= unten an der Wand)
       if (!lit && style === 'old') { g.fillStyle = 'rgba(0,0,0,0.10)'; g.fillRect(0, y0 + fh - 5, w, 3); g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(0, y0 + fh - 8, w, 3); }
+      if (!lit && f === 0 && style !== 'church') { // Sockelzone (0,9 m) etwas dunkler, mit Kante
+        const sh = fh * 0.27; g.fillStyle = 'rgba(70,60,50,0.28)'; g.fillRect(0, y0 + fh - sh, w, sh);
+        g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(0, y0 + fh - sh - 3, w, 3);
+        speckle(g, w, sh, 300, 0.12);
+      }
       for (let b = 0; b < TEX_BAYS; b++) {
         const x0 = b * bw;
         if (style === 'church') {
@@ -59,9 +64,10 @@ function facade(style, lit) {
           g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 2; g.stroke();
           continue;
         }
-        if (f === 0) { // Erdgeschoß: Tür oder Schaufenster
+        if (f === 0) { // Erdgeschoß: Sockel 0,9 m, Fenster darüber; Eingangstür beginnt am Boden
           const door = b === 1;
-          const ww = door ? bw * 0.36 : bw * 0.62, wx = x0 + (bw - ww) / 2, wy = y0 + fh * (door ? 0.18 : 0.22), wh = fh * (door ? 0.82 : 0.6);
+          const ww = door ? bw * 0.36 : bw * 0.56, wx = x0 + (bw - ww) / 2, wy = y0 + fh * (door ? 0.2 : 0.2), wh = fh * (door ? 0.8 : 0.5);
+          if (!lit && !door) { g.fillStyle = 'rgba(0,0,0,0.05)'; g.fillRect(x0, y0 + fh * 0.75, bw, 2); }
           if (lit) { if (!door && Math.random() < 0.6) { g.fillStyle = '#ffe2a8'; g.fillRect(wx, wy, ww, wh); } continue; }
           g.fillStyle = door ? '#5b3d27' : '#33414d'; g.fillRect(wx, wy, ww, wh);
           if (!door) { g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(wx + 3, wy + 3, ww * 0.3, wh - 6); }
@@ -209,10 +215,13 @@ export function buildBuildings(list, height) {
         const len = Math.hypot(bx - ax, bz - az); if (len < 0.05) continue;
         const [bay, fl] = SCALE[style] || [BAY, FLOOR];
         const u0 = u / (bay * TEX_BAYS), u1 = (u + len) / (bay * TEX_BAYS);
-        const v0 = (bottom - ground) / (fl * TEX_FLOORS), v1 = (wallTop - ground) / (fl * TEX_FLOORS);
-        const A0 = [ax, bottom, az], B0 = [bx, bottom, bz], A1 = [ax, wallTop, az], B1 = [bx, wallTop, bz];
-        walls.tri(A0, B0, B1, wall, [u0, v0], [u1, v0], [u1, v1]);
-        walls.tri(A0, B1, A1, wall, [u0, v0], [u1, v1], [u0, v1]);
+        // Geschoße ab dem Gelände an dieser Wand zählen: unten immer Sockel, nie Fenster im/aus dem Boden
+        const eg = b.min ? base : Math.min(Math.max(height(ax, az), height(bx, bz)), wallTop - 2.5);
+        const vS = 0.002, v1 = (wallTop - eg) / (fl * TEX_FLOORS);
+        const A0 = [ax, bottom, az], B0 = [bx, bottom, bz], Ag = [ax, eg, az], Bg = [bx, eg, bz], A1 = [ax, wallTop, az], B1 = [bx, wallTop, bz];
+        if (eg > bottom + 0.01) { walls.tri(A0, B0, Bg, wall, [u0, vS], [u1, vS], [u1, vS]); walls.tri(A0, Bg, Ag, wall, [u0, vS], [u1, vS], [u0, vS]); }
+        walls.tri(Ag, Bg, B1, wall, [u0, 0], [u1, 0], [u1, v1]);
+        walls.tri(Ag, B1, A1, wall, [u0, 0], [u1, v1], [u0, v1]);
         u += len;
       }
     } else { // offenes Dach (Carport, Bahnsteigdach): nur Stützen
