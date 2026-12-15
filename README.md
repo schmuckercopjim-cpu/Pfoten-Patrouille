@@ -206,3 +206,8 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Im Verkehr fahren zusätzlich goldene Motorräder mit.
 - Schnelle Fahrten werden in kleinen Schritten berechnet, damit man nicht durch Mauern rutscht. Restliche Stadträder ebenfalls im neuen Modell.
 
+## 2.9.8 – Polizeiflugzeug
+- Kleines Patrouillen-Flugzeug (eigenes Design: weiß-blau, gelbe Streifen, Pfoten-Abzeichen, blinkendes Blaulicht, drehender Propeller) steht am Niedermarkt.
+- Einsteigen mit dem Fahr-Knopf; beim Losfahren hebt es ab und fliegt frei durch die Stadt in 1,5 m bis 3 m Höhe (Sprung-Taste wechselt die Flughöhe: 2,2 m → 3 m → 1,5 m). Über Autos, Leute, Bänke und niedrige Mauern fliegt man drüber, Häuser und Laternen bleiben Hindernisse.
+- Zum Landen langsamer werden – erst am Boden kann man aussteigen. Eigenes Motorgeräusch, Flugzeug legt sich in die Kurven.
+

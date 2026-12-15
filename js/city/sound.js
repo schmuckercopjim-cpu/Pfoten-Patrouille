@@ -185,14 +185,14 @@ export class CitySound {
     const list = [];
     for (const v of c.vehicles || []) if (v.mesh.visible && v.kind !== 'bike') list.push(v);
     for (const b of c.buses || []) list.push(b);
-    if (c.riding?.type === 'moto') list.push({ mesh: { position: { x: pl.x, z: pl.z }, visible: true }, kind: 'moto', v: pl.speed, own: true });
+    if (c.riding?.type === 'moto' || c.riding?.type === 'plane') list.push({ mesh: { position: { x: pl.x, z: pl.z }, visible: true }, kind: c.riding.type, v: c.riding.type === 'plane' ? pl.speed + 6 : pl.speed, own: true });
     let busy = 0;
     for (const v of list) { const d = this.dist(v.mesh.position.x, v.mesh.position.z); v._d = d; if (d < 150) busy += (1 - d / 150) * (v.v > 0.5 ? 1 : 0.4); }
     list.sort((a, b) => a._d - b._d);
     this.voices.forEach((vc, i) => {
       const v = list[i];
       if (!v || v._d > 60) { this.set(vc.g.gain, 0, 0.3); return; }
-      const ins = aboard?.veh === v || v.own, big = v.kind === 'bus' || v.kind === 'van', moto = v.kind === 'moto';
+      const ins = aboard?.veh === v || v.own, big = v.kind === 'bus' || v.kind === 'van', moto = v.kind === 'moto' || v.kind === 'plane';
       const sp = Math.max(0, v.v || 0), base = moto ? 55 : big ? 30 : 38, f = base + sp * (moto ? 9 : big ? 3 : 4.5);
       const k = ins ? 0.35 : Math.pow(1 - v._d / 60, 2) * (0.25 + Math.min(1, sp / 9) * 0.45) * (big ? 1.3 : 1);
       this.set(vc.o.frequency, f, 0.2); this.set(vc.o2.frequency, f / 2, 0.2);

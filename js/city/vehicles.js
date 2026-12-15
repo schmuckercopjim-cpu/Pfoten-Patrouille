@@ -270,3 +270,56 @@ export function goldMoto(G) {
   const b = new THREE.Mesh(g.dark, BODY); b.castShadow = true; root.add(b);
   return { root };
 }
+
+/** Kleines Polizei-Patrouillenflugzeug (eigenes Design: weiß-blau, gelbe Streifen, Pfoten-Abzeichen, Blaulicht am
+ *  Leitwerk). Maße in Figur-Einheiten passend zu PLANE_GEO. Rückgabe { root, prop, beacon }. */
+export function patrolPlane() {
+  if (!geoCache.has('plane')) {
+    const p = [], white = 0xf4f6f8, blue = 0x1f4fa8, yellow = 0xffd400, dark = 0x23272b, grey = 0x9aa1a6;
+    // Rumpf: Nase, Cockpit-Wanne (offen), Heckausleger
+    p.push(part(box(0.36, 0.3, 0.55), white, 0, 0.32, 0.58));                     // Motorhaube
+    p.push(part(box(0.37, 0.07, 0.56), blue, 0, 0.3, 0.58));
+    const cone = new THREE.ConeGeometry(0.15, 0.2, 10); cone.rotateX(Math.PI / 2); p.push(part(cone, yellow, 0, 0.32, 0.95));
+    p.push(part(box(0.36, 0.08, 0.62), white, 0, 0.2, 0.0));                     // Cockpit-Boden
+    for (const x of [-0.17, 0.17]) { p.push(part(box(0.03, 0.26, 0.62), white, x, 0.33, 0.0)); p.push(part(box(0.035, 0.07, 0.62), blue, x, 0.3, 0.0)); }
+    p.push(part(box(0.36, 0.26, 0.04), white, 0, 0.33, -0.3));                    // Rückwand
+    const boom = new THREE.CylinderGeometry(0.07, 0.15, 0.85, 8); boom.rotateX(Math.PI / 2); p.push(part(boom, white, 0, 0.33, -0.72));
+    p.push(part(box(0.05, 0.08, 0.8), blue, 0, 0.3, -0.7));
+    // Flügel (Tiefdecker) mit Spitzen, Höhen- und Seitenleitwerk
+    p.push(part(box(2.0, 0.035, 0.32), white, 0, 0.19, 0.12));
+    for (const x of [-0.92, 0.92]) p.push(part(box(0.16, 0.04, 0.33), blue, x, 0.19, 0.12));
+    for (const x of [-0.55, 0.55]) p.push(part(box(0.3, 0.038, 0.06), yellow, x, 0.19, 0.0));
+    p.push(part(box(0.8, 0.03, 0.2), white, 0, 0.38, -1.08));
+    p.push(part(box(0.03, 0.36, 0.26), white, 0, 0.56, -1.1));
+    p.push(part(box(0.035, 0.1, 0.26), blue, 0, 0.66, -1.1));
+    // Fahrwerk
+    for (const x of [-0.26, 0.26]) {
+      p.push(tube([x * 0.6, 0.18, 0.2], [x, 0.06, 0.18], 0.015, grey));
+      const w = new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12); w.rotateZ(Math.PI / 2); p.push(part(w, dark, x, 0.06, 0.18));
+    }
+    p.push(tube([0, 0.27, -1.05], [0, 0.04, -1.12], 0.01, grey));
+    // Windschutzscheibe-Rahmen und Instrumente
+    p.push(part(box(0.3, 0.1, 0.06), dark, 0, 0.43, 0.3));
+    p.push(tube([0, 0.2, 0.18], [0, 0.34, 0.12], 0.012, dark));                   // Steuerknüppel
+    geoCache.set('plane', mergeGeometries(p));
+  }
+  const root = new THREE.Group();
+  const m = new THREE.Mesh(geoCache.get('plane'), BODY); m.castShadow = true; root.add(m);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.2), new THREE.MeshStandardMaterial({ color: 0xbfe4f2, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+  glass.position.set(0, 0.55, 0.31); glass.rotation.x = -0.5; root.add(glass);
+  // Schriftzug + Pfote an beiden Rumpfseiten
+  const c = document.createElement('canvas'); c.width = 256; c.height = 48; const x = c.getContext('2d');
+  x.fillStyle = '#1f4fa8'; x.font = 'bold 30px Arial'; x.textBaseline = 'middle'; x.fillText('PATROUILLE', 46, 26);
+  x.fillStyle = '#ffd400'; x.beginPath(); x.ellipse(20, 30, 11, 9, 0, 0, 7); x.fill(); for (const [px, py] of [[8, 16], [16, 11], [25, 11], [33, 16]]) { x.beginPath(); x.arc(px, py, 4.5, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  for (const sx of [-1, 1]) { const d = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.09), new THREE.MeshBasicMaterial({ map: t, transparent: true })); d.position.set(sx * 0.155, 0.4, -0.62); d.rotation.y = sx * Math.PI / 2; root.add(d); }
+  // Propeller
+  const prop = new THREE.Group(); prop.position.set(0, 0.32, 1.06);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.015), new THREE.MeshStandardMaterial({ color: 0x2a2a2a })); prop.add(blade);
+  const blade2 = blade.clone(); blade2.rotation.z = Math.PI / 2; prop.add(blade2);
+  root.add(prop);
+  // Blaulicht am Seitenleitwerk
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshStandardMaterial({ color: 0x2a6cff, emissive: 0x2a6cff, emissiveIntensity: 0.3 }));
+  beacon.position.set(0, 0.76, -1.1); root.add(beacon);
+  return { root, prop, beacon };
+}

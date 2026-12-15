@@ -11,7 +11,7 @@ import * as PR from './props.js';
 import { heroInstance, heroHeight } from '../heroes3d.js';
 import * as audio from '../audio.js';
 import { HEROES } from '../config.js';
-import { BIKE_GEO, TRIKE_GEO, MOTO_GEO } from '../heroes3d.js';
+import { BIKE_GEO, TRIKE_GEO, MOTO_GEO, PLANE_GEO } from '../heroes3d.js';
 import { installTransit } from './transitsys.js';
 import * as T from './transit.js';
 import { CitySound } from './sound.js';
@@ -30,6 +30,7 @@ const RIDE = {
   trike: { name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0, pose: 'ride', jump: false },
   scooter: { name: 'Scooter', icon: '🛴', v: 9, lift: 0.12, pose: 'scoot', jump: true },
   skate: { name: 'Skateboard', icon: '🛹', v: 8, lift: 0.14, pose: 'skate', jump: true },
+  plane: { name: 'Polizeiflugzeug', icon: '✈️', v: 14, lift: 0, pose: 'ride', jump: false, fly: true },
   moto: { name: 'goldenen Motorrad', icon: '🏍️', v: 20, lift: 0, pose: 'ride', jump: false, label: 'Goldenes Motorrad' },
 };
 
@@ -1446,6 +1447,16 @@ export class CityMode {
         this.rideables.push({ type, obj, free: true });
       }
     }
+    // Polizeiflugzeug am Niedermarkt
+    { const nm = MAP.PLACES.find((p) => p.id === 'niedermarkt');
+      for (let t = 0; t < 200; t++) {
+        const a = rnd() * Math.PI * 2, r = range(2, nm.r * 0.8), x = nm.x + Math.cos(a) * r, z = nm.z + Math.sin(a) * r;
+        if (!this.free(x, z, 1.6 * F) || this.blocked(x, z, 1.4 * F)) continue;
+        const pp = V.patrolPlane(); pp.root.scale.setScalar(F); pp.root.userData.prop = pp.prop; pp.root.userData.beacon = pp.beacon;
+        pp.root.position.set(x, height(x, z) + 0.01, z); pp.root.rotation.y = rnd() * 6; this.scene.add(pp.root);
+        this.rideables.push({ type: 'plane', obj: pp.root, free: true });
+        break;
+      } }
     // goldene Motorräder an markanten Plätzen
     for (const id of ['rathausplatz', 'niedermarkt', 'stadtplatz', 'aupark', 'bahnhof', 'happyland', 'stiftsplatz']) {
       const pl0 = MAP.PLACES.find((p) => p.id === id); if (!pl0) continue;
@@ -1470,7 +1481,8 @@ export class CityMode {
   toggleRide() {
     const pl = this.player;
     if (this.riding) {
-      const r = this.riding; this.riding = null; r.free = true;
+      if (this.riding.type === 'plane' && (pl.flyH || 0) > 0.4) { this.say('✈️ Erst landen: langsamer werden, bis das Flugzeug am Boden ist.', 2); audio.play('click'); return; }
+      const r = this.riding; this.riding = null; r.free = true; pl.flyH = 0;
       this.hero.setGear?.(false);
       r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.02, pl.z - Math.sin(pl.face) * 0.8); r.obj.rotation.z = 0; this.hero.root.rotation.z = 0;
       this.say(`${RIDE[r.type].name} abgestellt.`, 1.5);
@@ -1481,9 +1493,11 @@ export class CityMode {
     if (!r) return;
     r.free = false; this.riding = r;
     this.hero.setGear?.(true);
-    this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : r.type === 'moto' ? MOTO_GEO : BIKE_GEO);
+    this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : r.type === 'moto' ? MOTO_GEO : r.type === 'plane' ? PLANE_GEO : BIKE_GEO);
+    if (r.type === 'plane') { this.flyAlt = 2.2; this.hero.setGear?.(false); }
     audio.play('boing', 0.6);
-    if (r.type === 'moto') this.say('🏍️ Goldenes Motorrad! Helm auf – und jetzt richtig Gas geben (Rennen-Taste)! Nochmal tippen zum Absteigen.', 3.5);
+    if (r.type === 'plane') this.say('✈️ Polizeiflugzeug! Losfahren zum Abheben (Rennen-Taste = schneller). Sprung-Taste: Flughöhe 1,5 m ↔ 3 m. Zum Landen langsamer werden.', 4.5);
+    else if (r.type === 'moto') this.say('🏍️ Goldenes Motorrad! Helm auf – und jetzt richtig Gas geben (Rennen-Taste)! Nochmal tippen zum Absteigen.', 3.5);
     else this.say(`Los geht’s mit dem ${RIDE[r.type].name}! ${RIDE[r.type].icon} Helm auf, Schoner an – sicher ist sicher! Nochmal tippen zum Absteigen.`, 3);
   }
 
@@ -1981,6 +1995,7 @@ export class CityMode {
     if (k === 'taxi') { if (this.nearTaxi() || this.taxiMenu) { this.taxiMenu = !this.taxiMenu; audio.play('click'); } return; }
     if (k.startsWith('taxi:')) { this.taxiTo(k.slice(5)); return; }
     if (this.aboard && (k === 'jump' || k === 'voice')) return;
+    if (k === 'jump' && this.riding?.type === 'plane') { this.flyAlt = this.flyAlt > 2.5 ? 1.5 : this.flyAlt < 2 ? 2.2 : 3; audio.play('click'); this.say(`✈️ Flughöhe ${this.flyAlt.toFixed(1).replace('.', ',')} m`, 1.2); return; }
     if (k === 'jump' && this.riding && !RIDE[this.riding.type].jump) { audio.play('click'); return; }
     if (k === 'jump' && pl.ground) { pl.vy = this.heroId === 'mieze' ? 7.2 : this.heroId === 'piep' ? 6.2 : 6.6; pl.ground = false; audio.play('jump', 0.7, true); }
     if (k === 'voice') {
@@ -2049,10 +2064,11 @@ export class CityMode {
     const tryMove = (nx, nz) => {
       if (nx < MAP.BOUNDS.minX || nx > MAP.BOUNDS.maxX || nz < MAP.BOUNDS.minZ || nz > MAP.BOUNDS.maxZ) { if (!this.deepMsg) { this.say('Hier endet unser Stadtplan – kehr um!', 2); this.deepMsg = 3; } return false; }
       if (this.blocked(nx, nz, r, pl.y + 0.5)) return false;
-      if (this.bumpsInto(nx, nz) > this.bumpsInto(pl.x, pl.z) + 1e-4) return false;
-      if (!this.roadAt(nx, nz, 0.4) && this.waterAreas.some((a) => a.k === 'water' && B.inPoly(nx, nz, a.p))) return false; // über Brücken/Wege darf man
+      const flying = (pl.flyH || 0) > 1.2;
+      if (!flying && this.bumpsInto(nx, nz) > this.bumpsInto(pl.x, pl.z) + 1e-4) return false;
+      if (!flying && !this.roadAt(nx, nz, 0.4) && this.waterAreas.some((a) => a.k === 'water' && B.inPoly(nx, nz, a.p))) return false; // über Brücken/Wege darf man
       const step = height(nx, nz) - pl.y;
-      if (step > 1.2 && pl.ground) return false;
+      if (step > 1.2 + (pl.flyH || 0) && pl.ground) return false;
       return true;
     };
     this.deepMsg = Math.max(0, (this.deepMsg || 0) - dt);
@@ -2072,7 +2088,14 @@ export class CityMode {
       const lvl = rd.bridge ? this.bridgeY(rd, pl.x, pl.z) : MAP.roadHeight(pl.x, pl.z, rd.name === 'Hundskehle') + 0.18;
       if (pl.y > lvl - 1.4 || lvl < g + 0.5) floor = Math.max(floor, lvl);
     }
-    pl.vy -= 20 * dt; pl.y += pl.vy * dt;
+    if (this.riding?.type === 'plane') { // Fliegen: Höhe über Boden folgt der Geschwindigkeit (abheben/landen)
+      const target = (this.flyAlt || 2.2) * Math.max(0, Math.min(1, (pl.speed - 2.5) / 4));
+      pl.flyH = lerp(pl.flyH || 0, target, Math.min(1, dt * 1.6));
+      pl.y = floor + pl.flyH; pl.vy = 0; pl.ground = true;
+      const o = this.riding.obj; o.userData.prop.rotation.z += dt * (8 + pl.speed * 3);
+      o.userData.beacon.material.emissiveIntensity = Math.sin(this.t * 9) > 0.2 ? 3 : 0.2;
+    }
+    if (this.riding?.type !== 'plane') { pl.vy -= 20 * dt; pl.y += pl.vy * dt; }
     if (pl.y <= floor) { if (!pl.ground && pl.vy < -4) audio.play('step', 0.5); pl.y = floor; pl.vy = 0; pl.ground = true; }
     else if (pl.y > floor + 0.25) pl.ground = false;
     else if (pl.ground) pl.y = floor;
@@ -2083,7 +2106,7 @@ export class CityMode {
     h.root.rotation.y = pl.face;
     if (this.riding) {
       const o = this.riding.obj; o.position.set(pl.x, pl.y + 0.01, pl.z); o.rotation.y = pl.face;
-      const bank = this.riding.type === 'bike' || this.riding.type === 'moto' ? -Math.max(-0.25, Math.min(0.25, (this.turnRate || 0) * 0.07)) : 0;
+      const bank = this.riding.type === 'plane' ? -Math.max(-0.5, Math.min(0.5, (this.turnRate || 0) * 0.14)) : this.riding.type === 'bike' || this.riding.type === 'moto' ? -Math.max(-0.25, Math.min(0.25, (this.turnRate || 0) * 0.07)) : 0;
       o.rotation.z = bank; h.root.rotation.z = bank; // Fahrer legt sich mit in die Kurve
       if (o.userData.crank) o.userData.crank.rotation.x = h.phase?.() || 0;
     } else h.root.rotation.z = 0;
@@ -2091,7 +2114,7 @@ export class CityMode {
     this.heroLight.intensity = (this.night || 0) * 6;
     pl.cheer = Math.max(0, pl.cheer - dt);
     let anim = 'idle', speed = 1;
-    if (this.riding) { const R0 = RIDE[this.riding.type]; anim = pl.ground ? R0.pose : 'jump'; speed = R0.pose === 'ride' ? pl.speed / R0.v : 1; }
+    if (this.riding) { const R0 = RIDE[this.riding.type]; anim = pl.ground ? R0.pose : 'jump'; speed = this.riding.type === 'plane' || this.riding.type === 'moto' ? 0 : R0.pose === 'ride' ? pl.speed / R0.v : 1; }
     else if (pl.bump > 0.5) anim = 'hurt';
     else if (!pl.ground) anim = pl.vy > 0 ? 'jump' : 'fall';
     else if (pl.cheer > 0) anim = 'cheer';
@@ -2106,7 +2129,7 @@ export class CityMode {
       this.camYaw += d * Math.min(1, dt * 1.2) * Math.min(1, pl.speed / 4);
     }
     const indoor = this.inShop(pl.x, pl.z);
-    const dist = indoor ? 3.6 : 6.5 + (pl.speed > 4 ? 0.8 : 0) + (this.riding ? 1.5 : 0), cp = Math.cos(this.camPitch), spch = Math.sin(this.camPitch);
+    const dist = indoor ? 3.6 : 6.5 + (pl.speed > 4 ? 0.8 : 0) + (this.riding ? 1.5 : 0) + (pl.flyH || 0) * 1.2, cp = Math.cos(this.camPitch), spch = Math.sin(this.camPitch);
     let cx = pl.x + Math.sin(this.camYaw) * dist * cp, cz = pl.z + Math.cos(this.camYaw) * dist * cp, cy = pl.y + 1.2 + dist * spch;
     cy = Math.max(cy, height(cx, cz) + 1.2);
     if (indoor) cy = Math.min(cy, this.shop.y0 + this.shop.FH - 0.4);
