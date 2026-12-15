@@ -185,7 +185,7 @@ export class CitySound {
     const list = [];
     for (const v of c.vehicles || []) if (v.mesh.visible && v.kind !== 'bike') list.push(v);
     for (const b of c.buses || []) list.push(b);
-    if (c.riding?.type === 'moto' || c.riding?.type === 'plane') list.push({ mesh: { position: { x: pl.x, z: pl.z }, visible: true }, kind: c.riding.type, v: c.riding.type === 'plane' ? pl.speed + 6 : pl.speed, own: true });
+    if (c.riding?.type === 'moto' || c.riding?.type === 'plane') list.push({ mesh: { position: { x: pl.x, z: pl.z }, visible: true }, kind: c.riding.type, v: c.riding.type === 'plane' ? pl.speed + (c.jet ? 14 : 6) : pl.speed, own: true });
     let busy = 0;
     for (const v of list) { const d = this.dist(v.mesh.position.x, v.mesh.position.z); v._d = d; if (d < 150) busy += (1 - d / 150) * (v.v > 0.5 ? 1 : 0.4); }
     list.sort((a, b) => a._d - b._d);

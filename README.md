@@ -211,3 +211,7 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Einsteigen mit dem Fahr-Knopf; beim Losfahren hebt es ab und fliegt frei durch die Stadt in 1,5 m bis 3 m Höhe (Sprung-Taste wechselt die Flughöhe: 2,2 m → 3 m → 1,5 m). Über Autos, Leute, Bänke und niedrige Mauern fliegt man drüber, Häuser und Laternen bleiben Hindernisse.
 - Zum Landen langsamer werden – erst am Boden kann man aussteigen. Eigenes Motorgeräusch, Flugzeug legt sich in die Kurven.
 
+## 2.9.9 – Düsenantrieb
+- Im Flugzeug gibt es einen 🔥-Knopf (Taste J): Düsenantrieb an/aus. Mit Düse fliegt das Flugzeug gut doppelt so schnell (bis ca. 30 m/s), aus den zwei Düsen kommen blaue Flammen, das Motorgeräusch wird höher.
+- Das Blaulicht am Leitwerk blinkt nur, solange der Düsenantrieb an ist.
+

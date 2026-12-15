@@ -1452,7 +1452,7 @@ export class CityMode {
       for (let t = 0; t < 200; t++) {
         const a = rnd() * Math.PI * 2, r = range(2, nm.r * 0.8), x = nm.x + Math.cos(a) * r, z = nm.z + Math.sin(a) * r;
         if (!this.free(x, z, 1.6 * F) || this.blocked(x, z, 1.4 * F)) continue;
-        const pp = V.patrolPlane(); pp.root.scale.setScalar(F); pp.root.userData.prop = pp.prop; pp.root.userData.beacon = pp.beacon;
+        const pp = V.patrolPlane(); pp.root.scale.setScalar(F); pp.root.userData.prop = pp.prop; pp.root.userData.beacon = pp.beacon; pp.root.userData.flames = pp.flames;
         pp.root.position.set(x, height(x, z) + 0.01, z); pp.root.rotation.y = rnd() * 6; this.scene.add(pp.root);
         this.rideables.push({ type: 'plane', obj: pp.root, free: true });
         break;
@@ -1483,6 +1483,7 @@ export class CityMode {
     if (this.riding) {
       if (this.riding.type === 'plane' && (pl.flyH || 0) > 0.4) { this.say('✈️ Erst landen: langsamer werden, bis das Flugzeug am Boden ist.', 2); audio.play('click'); return; }
       const r = this.riding; this.riding = null; r.free = true; pl.flyH = 0;
+      if (this.jet) { this.jet = false; r.obj.userData.flames.visible = false; r.obj.userData.beacon.material.emissiveIntensity = 0; }
       this.hero.setGear?.(false);
       r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.02, pl.z - Math.sin(pl.face) * 0.8); r.obj.rotation.z = 0; this.hero.root.rotation.z = 0;
       this.say(`${RIDE[r.type].name} abgestellt.`, 1.5);
@@ -1494,6 +1495,7 @@ export class CityMode {
     r.free = false; this.riding = r;
     this.hero.setGear?.(true);
     this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : r.type === 'moto' ? MOTO_GEO : r.type === 'plane' ? PLANE_GEO : BIKE_GEO);
+    this.jet = false;
     if (r.type === 'plane') { this.flyAlt = 2.2; this.hero.setGear?.(false); }
     audio.play('boing', 0.6);
     if (r.type === 'plane') this.say('✈️ Polizeiflugzeug! Losfahren zum Abheben (Rennen-Taste = schneller). Sprung-Taste: Flughöhe 1,5 m ↔ 3 m. Zum Landen langsamer werden.', 4.5);
@@ -1981,6 +1983,7 @@ export class CityMode {
       if (down && e.code === 'KeyF') this.press('ride');
       if (down && e.code === 'KeyB') this.press('transit');
       if (down && e.code === 'KeyT') this.press('taxi');
+      if (down && e.code === 'KeyJ') this.press('jet');
       if (down && e.code === 'Escape') this.press('pause');
       if (down) this.input.keys.add(e.code); else this.input.keys.delete(e.code);
     };
@@ -1992,6 +1995,12 @@ export class CityMode {
     const pl = this.player;
     if (k === 'ride') { if (!this.aboard) this.toggleRide(); return; }
     if (k === 'transit') { this.pressTransit(); return; }
+    if (k === 'jet') {
+      if (this.riding?.type !== 'plane') return;
+      this.jet = !this.jet; audio.play(this.jet ? 'boing' : 'click', 0.7);
+      this.say(this.jet ? '🔥 Düsenantrieb AN – Blaulicht an, volle Kraft!' : 'Düsenantrieb aus.', 1.6);
+      return;
+    }
     if (k === 'taxi') { if (this.nearTaxi() || this.taxiMenu) { this.taxiMenu = !this.taxiMenu; audio.play('click'); } return; }
     if (k.startsWith('taxi:')) { this.taxiTo(k.slice(5)); return; }
     if (this.aboard && (k === 'jump' || k === 'voice')) return;
@@ -2049,7 +2058,7 @@ export class CityMode {
     const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw), rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
     let mx = fx * jy + rx * jx, mz = fz * jy + rz * jx; const ml = Math.hypot(mx, mz);
     if (ml > 0) { mx /= ml; mz /= ml; }
-    const rideV = this.riding ? RIDE[this.riding.type].v : 0;
+    const rideV = this.riding ? RIDE[this.riding.type].v * (this.riding.type === 'plane' && this.jet ? 2.2 : 1) : 0;
     const maxV = rideV ? rideV * (run ? 1 : 0.6) : (run ? 6.5 : 2.6) * (pl.inWater ? 0.55 : 1) * (this.heroId === 'piep' ? 1.05 : 1);
     pl.speed = lerp(pl.speed, mag > 0.05 ? maxV * Math.max(0.4, mag) : 0, Math.min(1, dt * (rideV ? 2.5 : 8)));
     if (ml > 0) {
@@ -2093,7 +2102,10 @@ export class CityMode {
       pl.flyH = lerp(pl.flyH || 0, target, Math.min(1, dt * 1.6));
       pl.y = floor + pl.flyH; pl.vy = 0; pl.ground = true;
       const o = this.riding.obj; o.userData.prop.rotation.z += dt * (8 + pl.speed * 3);
-      o.userData.beacon.material.emissiveIntensity = Math.sin(this.t * 9) > 0.2 ? 3 : 0.2;
+      o.userData.beacon.material.emissiveIntensity = this.jet ? (Math.sin(this.t * 9) > 0.2 ? 3 : 0.2) : 0; // Blaulicht nur mit Düsenantrieb
+      o.userData.beacon.material.color.setHex(this.jet ? 0x2a6cff : 0x1a2a4a);
+      const fl = o.userData.flames; fl.visible = !!this.jet && pl.speed > 1;
+      if (fl.visible) fl.children.forEach((f, i) => { f.scale.z = f.scale.x = 1; f.scale.y = 0.8 + Math.random() * 0.5 + pl.speed / 40; });
     }
     if (this.riding?.type !== 'plane') { pl.vy -= 20 * dt; pl.y += pl.vy * dt; }
     if (pl.y <= floor) { if (!pl.ground && pl.vy < -4) audio.play('step', 0.5); pl.y = floor; pl.vy = 0; pl.ground = true; }
@@ -2332,6 +2344,8 @@ export class CityMode {
     const bo = this.aboard ? (this.canAlight() ? 'out' : 'ride') : (this.boardable() ? 'in' : null);
     if (bo) btn('transit', W - 80, H - 210, 40, bo === 'ride' ? 'rgba(120,120,120,0.85)' : 'rgba(27,127,58,0.92)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText(bo === 'in' ? (this.boardable().type === 'train' ? '🚆' : '🚌') : '🚏', x, yy + 2); g.font = F(12, 800); g.fillStyle = '#fff'; g.fillText(bo === 'in' ? 'Einsteigen' : bo === 'out' ? 'Aussteigen' : 'Fahrt…', x, yy + 54); });
     else delete this.btn.transit;
+    if (this.riding?.type === 'plane') btn('jet', W - 270, H - 100, 34, this.jet ? 'rgba(42,108,255,0.95)' : 'rgba(60,70,90,0.85)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText('🔥', x, yy + 2); g.font = F(11, 800); g.fillStyle = '#fff'; g.fillText(this.jet ? 'Düse AN' : 'Düse', x, yy + 48); });
+    else delete this.btn.jet;
     if (!this.aboard && this.nearTaxi()) btn('taxi', W - 270, H - 100, 34, 'rgba(255,212,0,0.95)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText('🚕', x, yy + 2); });
     else delete this.btn.taxi;
     for (const k2 of Object.keys(this.btn)) if (k2.startsWith('taxi:')) delete this.btn[k2];

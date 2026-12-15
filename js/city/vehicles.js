@@ -321,5 +321,15 @@ export function patrolPlane() {
   // Blaulicht am Seitenleitwerk
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshStandardMaterial({ color: 0x2a6cff, emissive: 0x2a6cff, emissiveIntensity: 0.3 }));
   beacon.position.set(0, 0.76, -1.1); root.add(beacon);
-  return { root, prop, beacon };
+  // zwei kleine Düsen unter den Flügeln, Flammen nur bei eingeschaltetem Düsenantrieb
+  const jetMat = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.8, roughness: 0.3 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.85, depthWrite: false });
+  const flames = new THREE.Group(); flames.visible = false;
+  for (const x of [-0.5, 0.5]) {
+    const n = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.32, 10), jetMat); n.rotation.x = Math.PI / 2; n.position.set(x, 0.13, 0.02); root.add(n);
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.3, 10), flameMat); f.rotation.x = -Math.PI / 2; f.position.set(x, 0.13, -0.3); flames.add(f);
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.18, 8), new THREE.MeshBasicMaterial({ color: 0xffffff })); core.rotation.x = -Math.PI / 2; core.position.set(x, 0.13, -0.22); flames.add(core);
+  }
+  root.add(flames);
+  return { root, prop, beacon, flames };
 }
