@@ -144,6 +144,77 @@ export function bike(seed, motor = false) {
   return { root, seat };
 }
 
+// Rohr zwischen zwei Punkten (x, y, z)
+function tube(a, b, r, color, seg = 6) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz);
+  const g = new THREE.CylinderGeometry(r, r, L, seg);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / L, dy / L, dz / L)));
+  return part(g, color, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+}
+function wheelParts(p, x, y, z, r, tyreW) {
+  const t = new THREE.TorusGeometry(r - tyreW, tyreW, 6, 20); t.rotateY(Math.PI / 2); p.push(part(t, 0x151515, x, y, z));
+  const rim = new THREE.TorusGeometry(r - tyreW * 2.2, tyreW * 0.35, 4, 20); rim.rotateY(Math.PI / 2); p.push(part(rim, 0xc8ccd0, x, y, z));
+  for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3, rr = r - tyreW * 2.2; p.push(tube([x, y, z], [x, y + Math.cos(a) * rr, z + Math.sin(a) * rr], 0.004, 0xb0b4b8, 3)); }
+  const hub = new THREE.CylinderGeometry(r * 0.12, r * 0.12, tyreW * 2.4, 8); hub.rotateZ(Math.PI / 2); p.push(part(hub, 0x888888, x, y, z));
+}
+const RIDE_GEO_CACHE = new Map();
+/** Kinderfahrrad bzw. Dreirad, passend zur Figur gebaut (Maße in Figur-Einheiten: seat/crank/bar/wheel aus heroes3d).
+ *  Rückgabe { root, crank } – crank dreht sich beim Treten mit. */
+export function rideBike(seed, G, trike = false) {
+  const color = (trike ? [0xd63031, 0x0984e3, 0xfdcb6e] : [0x2e86de, 0xc0392b, 0x27ae60, 0xf1c40f, 0x8e44ad])[seed % (trike ? 3 : 5)];
+  const key = `${trike}_${color}`;
+  if (!RIDE_GEO_CACHE.has(key)) {
+    const p = [], tw = 0.018, R = 0.011, [cy, cz] = G.crank, [sy, sz] = G.seat, [by, bz] = G.bar, W = G.wheel;
+    if (!trike) {
+      wheelParts(p, 0, W, G.rear, W, tw); wheelParts(p, 0, W, G.front, W, tw);
+      const head = [0, by - 0.1, bz + 0.05], headLow = [0, by - 0.17, bz + 0.08], seatTop = [0, sy - 0.03, sz + 0.01], bb = [0, cy, cz];
+      p.push(tube(bb, seatTop, R, color), tube(seatTop, head, R, color), tube(bb, headLow, R * 1.15, color));
+      p.push(tube(bb, [0.03, W, G.rear], R * 0.7, color), tube(bb, [-0.03, W, G.rear], R * 0.7, color));
+      p.push(tube(seatTop, [0.03, W, G.rear], R * 0.7, color), tube(seatTop, [-0.03, W, G.rear], R * 0.7, color));
+      p.push(tube(head, headLow, R * 1.2, color));
+      for (const x of [-0.03, 0.03]) p.push(tube([x, headLow[1], headLow[2]], [x, W, G.front], R * 0.75, 0xb0b4b8));
+      p.push(tube(head, [0, by, bz - 0.01], R * 0.8, 0x888888));
+      p.push(tube([-0.1, by, bz], [0.1, by, bz], R * 0.8, 0x333333));
+      for (const x of [-0.1, 0.1]) p.push(tube([x * 0.8, by, bz], [x * 1.1, by, bz], R * 1.6, 0x1e1e1e));
+      p.push(tube(seatTop, [0, sy, sz], R * 0.8, 0x888888));
+      p.push(part(new THREE.BoxGeometry(0.07, 0.018, 0.11), 0x1e1e1e, 0, sy + 0.005, sz - 0.01));
+      p.push(tube([0.045, cy, cz], [0.045, W, G.rear], 0.004, 0x555555, 3)); // Kette
+      const fender = new THREE.TorusGeometry(W + 0.01, 0.006, 3, 12, Math.PI * 0.6); fender.rotateY(Math.PI / 2); fender.rotateX(-0.3);
+      p.push(part(fender, color, 0, W, G.rear));
+      const fb = new THREE.SphereGeometry(0.018, 6, 4); p.push(part(fb, 0xfff6d8, 0, by - 0.1, bz + 0.08));
+      p.push(part(new THREE.BoxGeometry(0.02, 0.02, 0.01), 0xff2a1a, 0, W + 0.04, G.rear - W - 0.005));
+    } else {
+      wheelParts(p, 0, W, G.front, W, tw * 1.1);
+      for (const x of [-G.small * 1.8, G.small * 1.8]) wheelParts(p, x, G.small, G.rear, G.small, tw);
+      p.push(tube([-G.small * 1.8, G.small, G.rear], [G.small * 1.8, G.small, G.rear], R, color));
+      const head = [0, by - 0.08, bz - 0.02];
+      p.push(tube([0, W, G.front], head, R * 1.3, color));
+      p.push(tube([0, by - 0.11, bz - 0.03], [0, sy - 0.04, sz], R * 1.4, color));
+      p.push(tube([0, sy - 0.04, sz], [0, G.small, G.rear], R * 1.4, color));
+      p.push(tube(head, [0, by, bz], R, 0x888888));
+      p.push(tube([-0.1, by, bz], [0.1, by, bz], R * 0.8, 0x333333));
+      for (const x of [-0.1, 0.1]) p.push(tube([x * 0.8, by, bz], [x * 1.1, by, bz], R * 1.6, 0xffffff));
+      p.push(part(new THREE.BoxGeometry(0.09, 0.02, 0.1), 0x1e1e1e, 0, sy + 0.005, sz - 0.01));
+      p.push(part(new THREE.BoxGeometry(0.06, 0.07, 0.015), 0x1e1e1e, 0, sy + 0.04, sz - 0.06)); // Rückenlehne
+      p.push(part(new THREE.BoxGeometry(0.2, 0.01, 0.06), color, 0, G.small + 0.03, G.rear - 0.02)); // Trittbrett
+    }
+    // Kurbel mit Pedalen (eigene, drehbare Geometrie)
+    const k = [], r = G.r;
+    k.push(part(new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.008, 12).rotateZ(Math.PI / 2), 0x666666, 0.04, 0, 0));
+    for (const [side, sgn] of [[0.055, 1], [-0.055, -1]]) {
+      k.push(tube([side, 0, 0], [side, sgn * r, 0], 0.006, 0x777777, 4));
+      k.push(part(new THREE.BoxGeometry(0.04, 0.01, 0.025), 0x222222, side + Math.sign(side) * 0.02, sgn * r, 0));
+    }
+    k.push(tube([-0.055, 0, 0], [0.055, 0, 0], 0.006, 0x777777, 4));
+    RIDE_GEO_CACHE.set(key, { body: mergeGeometries(p), crank: mergeGeometries(k) });
+  }
+  const g = RIDE_GEO_CACHE.get(key);
+  const root = new THREE.Group();
+  const m = new THREE.Mesh(g.body, BODY); m.castShadow = true; root.add(m);
+  const crank = new THREE.Mesh(g.crank, BODY); crank.position.set(0, G.crank[0], G.crank[1]); root.add(crank);
+  return { root, crank };
+}
+
 /** Regionalzug (rot-weiß, ohne Logos): mehrere Wagen hintereinander, schaut nach +x. */
 export function train(cars = 4) {
   const g = new THREE.Group();

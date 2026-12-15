@@ -233,6 +233,31 @@ function build(id, cu = customOf(id)) {
 
 // ------------------------------------------------------------ Posen
 const lerp = (a, b, k) => a + (b - a) * k;
+
+/** Fahrrad-/Dreirad-Geometrie in Figur-Einheiten (gleiches Koordinatensystem wie das Figurenmodell, +z = vorne).
+ *  Sattel, Tretlager (Kurbelmitte), Kurbellänge und Lenker – daraus rechnet die Pose Beine und Arme (2-Gelenk-IK). */
+export const BIKE_GEO = { lean: 0.22, bodyY: -0.02, seat: [0.26, 0.07], crank: [0.12, 0.2], r: 0.065, bar: [0.47, 0.36], wheel: 0.16, rear: -0.1, front: 0.53 };
+export const TRIKE_GEO = { lean: 0.05, bodyY: -0.02, seat: [0.27, 0.0], crank: [0.14, 0.22], r: 0.05, bar: [0.46, 0.25], wheel: 0.14, rear: -0.15, front: 0.22, small: 0.09 };
+function ik2(ty, tz, l1, l2) { // Ziel relativ zum Gelenk, Glied hängt nach unten; Rückgabe [Winkel nach vorne, Beugung]
+  let d = Math.hypot(ty, tz); d = Math.min(Math.max(d, Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3);
+  const a = Math.atan2(tz, -ty), g = Math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)), kb = Math.PI - Math.acos((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2));
+  return [a, g, kb];
+}
+function ridePose(tgt, G, t) {
+  const l = G.lean, cl = Math.cos(l), sl = Math.sin(l);
+  const toBody = (py, pz, jy) => { // Modellpunkt → Vektor ab Gelenk (Körper-Höhe jy) im gedrehten Körper
+    const hy = jy * cl + G.bodyY, hz = jy * sl, vy = py - hy, vz = pz - hz;
+    return [vy * cl + vz * sl, -vy * sl + vz * cl];
+  };
+  for (const [side, ph] of [['L', t], ['R', t + Math.PI]]) {
+    const py = G.crank[0] + G.r * Math.cos(ph), pz = G.crank[1] + G.r * Math.sin(ph);
+    const [vy, vz] = toBody(py, pz, 0.36), [a, g, kb] = ik2(vy, vz, 0.19, 0.155);
+    tgt['hip' + side] = a + g; tgt['knee' + side] = kb;
+  }
+  const [vy, vz] = toBody(G.bar[0], G.bar[1], 0.65), [a, g, kb] = ik2(vy, vz, 0.14, 0.12);
+  tgt.shL = tgt.shR = -(a - g); tgt.elL = tgt.elR = -kb;
+  tgt.lean = l; tgt.crouch = -G.bodyY; tgt.bob = 0; tgt.tail = 0.5; tgt.headTilt = 0;
+}
 function pose(p, state, t, k) {
   const L = p.legs, A = p.arms;
   const tgt = { lean: 0, bob: 0, hipL: 0, hipR: 0, kneeL: 0, kneeR: 0, shL: 0, shR: 0, elL: -0.15, elR: -0.15, armOutL: 0, armOutR: 0, tail: Math.sin(t * 6) * 0.3, headTilt: 0, crouch: 0 };
@@ -255,7 +280,7 @@ function pose(p, state, t, k) {
     case 'hurt': tgt.lean = -0.4; tgt.armOutL = tgt.armOutR = 1.1; tgt.shL = tgt.shR = -0.8; tgt.headTilt = -0.3; tgt.kneeL = tgt.kneeR = 0.3; break;
     case 'cheer': tgt.shL = -2.9 + Math.sin(t * 3) * 0.3; tgt.shR = -2.9 - Math.sin(t * 3) * 0.3; tgt.elL = tgt.elR = -0.2; tgt.bob = Math.max(0, Math.sin(t * 2)) * 0.08; tgt.tail = Math.sin(t * 9) * 0.6; tgt.headTilt = 0.15; break;
     case 'sit': tgt.hipL = tgt.hipR = -1.4; tgt.kneeL = tgt.kneeR = 1.4; tgt.crouch = 0.2; break;
-    case 'ride': tgt.hipL = -1.3 + s * 0.45; tgt.hipR = -1.3 - s * 0.45; tgt.kneeL = 1.3 - s * 0.4; tgt.kneeR = 1.3 + s * 0.4; tgt.crouch = 0.18; tgt.lean = 0.35; tgt.shL = tgt.shR = -1.2; tgt.elL = tgt.elR = -0.3; tgt.tail = 0.4; break;
+    case 'ride': ridePose(tgt, p.rideGeo || BIKE_GEO, t); break;
     case 'scoot': tgt.hipL = -0.15; tgt.hipR = 0.3 + Math.max(0, Math.sin(t)) * 0.5; tgt.kneeL = 0.3; tgt.kneeR = 0.4; tgt.lean = 0.1; tgt.shL = tgt.shR = -1.3; tgt.elL = tgt.elR = -0.2; break;
     case 'skate': tgt.hipL = -0.35; tgt.hipR = 0.25; tgt.kneeL = 0.55; tgt.kneeR = 0.45; tgt.crouch = 0.05; tgt.lean = 0.12; tgt.armOutL = 0.9; tgt.armOutR = 0.7; tgt.tail = Math.sin(t * 2) * 0.3; break;
     default: // idle
@@ -274,7 +299,7 @@ function pose(p, state, t, k) {
   p.head.rotation.z = cur.headTilt; p.head.rotation.x = -cur.lean * 0.5;
 }
 
-const RATE = { run: 13, slide: 13, walk: 7, climb: 7, cheer: 3, idle: 1, ride: 9, skate: 2, scoot: 3 };
+const RATE = { run: 13, slide: 13, walk: 7, climb: 7, cheer: 3, idle: 1, ride: 9.5, skate: 2, scoot: 3 };
 
 /** Gleiche Schnittstelle wie assets3d.instance(): { root, pivot, model, mixer, has, play, update, dispose, setTime } */
 export function heroInstance(id, opts = {}) {
@@ -300,7 +325,11 @@ export function heroInstance(id, opts = {}) {
     /** Pose ohne Übergang (für Porträts) */
     setTime(key, phase) { state = key; parts.cur = null; t = phase * Math.PI * 2; pose(parts, state, t, 1); },
     dispose() {},
-    /** Helm und Schoner an/aus */
+    /** Fahrzeug-Geometrie für die Tret-Pose (BIKE_GEO / TRIKE_GEO) */
+    setRide(geo) { parts.rideGeo = geo; },
+    /** aktueller Kurbelwinkel (für die mitdrehenden Pedale) */
+    phase: () => t,
+        /** Helm und Schoner an/aus */
     setGear(on) { parts.gearParts.forEach((g) => { g.visible = on; }); const c = parts.head.getObjectByName('cap'); if (c) c.visible = !on; },
     parts,
   };

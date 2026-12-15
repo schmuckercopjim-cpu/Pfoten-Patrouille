@@ -126,13 +126,13 @@ export const TransitMixin = {
       b.v = lerp(b.v, target, Math.min(1, dt * (target < b.v ? 3 : 0.9)));
       b.s += b.v * dt;
       const q = this.busPos(b);
-      const y = MAP.roadHeight(q.x, q.z, false) + 0.18;
+      const y = MAP.roadHeight(q.x, q.z, true) + 0.18; // im Hohlweg Hundskehle unten durch
       b.mesh.position.set(q.x, y, q.z);
       let yaw = Math.atan2(q.tx, q.tz), d = yaw - b.yaw;
       while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       b.yaw += d * Math.min(1, dt * 4);
       b.mesh.rotation.y = b.yaw;
-      const sl = MAP.roadHeight(q.x + q.tx * 4, q.z + q.tz * 4, false) - MAP.roadHeight(q.x - q.tx * 4, q.z - q.tz * 4, false);
+      const sl = MAP.roadHeight(q.x + q.tx * 4, q.z + q.tz * 4, true) - MAP.roadHeight(q.x - q.tx * 4, q.z - q.tz * 4, true);
       b.mesh.rotation.x = -Math.atan2(sl, 8);
       if (Math.hypot(pl.x - q.x, pl.z - q.z) < 2.4 && pl.bump <= 0 && b.v > 1.5 && this.aboard?.veh !== b) {
         pl.bump = 1; pl.vy = 5; pl.ground = false; pl.pushX = q.tx * 6; pl.pushZ = q.tz * 6;

@@ -67,12 +67,17 @@ export function makePerson(seed, season, height = 1.72) {
     b.parent.getWorldQuaternion(pq);
     pq.premultiply(rootInv); // Elternrotation relativ zur Figur
     const inv = pq.clone().invert();
-    return { b, rest: b.quaternion.clone(), ax: new THREE.Vector3(1, 0, 0).applyQuaternion(inv), az: new THREE.Vector3(0, 0, 1).applyQuaternion(inv) };
+    return { b, rest: b.quaternion.clone(), ax: new THREE.Vector3(1, 0, 0).applyQuaternion(inv), az: new THREE.Vector3(0, 0, 1).applyQuaternion(inv), ay: new THREE.Vector3(0, 1, 0).applyQuaternion(inv) };
   };
   const B = {
     lu: bone('UpperLegL'), ru: bone('UpperLegR'), ll: bone('LowerLegL'), rl: bone('LowerLegR'),
     la: bone('UpperArmL'), ra: bone('UpperArmR'), lf: bone('LowerArmL'), rf: bone('LowerArmR'), hips: bone('Hips'),
+    spine: bone('Abdomen') || bone('Spine') || bone('Torso'), chest: bone('Torso') || bone('Chest') || bone('Spine1'), head: bone('Head'),
+    lfoot: bone('FootL'), rfoot: bone('FootR'),
   };
+  // jede Person geht ein bisschen anders: Schrittlänge, Armschwung, Haltung, Tempo
+  const style = { stride: 0.42 + rnd() * 0.16, arm: 0.32 + rnd() * 0.26, sway: 0.04 + rnd() * 0.05, bounce: 0.6 + rnd() * 0.6, lean: rnd() * 0.08, cad: 0.9 + rnd() * 0.2 };
+  const baseY = model.position.y;
   // Wintermütze und Schal
   if (season === 'winter') {
     const head = model.getObjectByName('Head');
@@ -89,24 +94,37 @@ export function makePerson(seed, season, height = 1.72) {
     }
   }
   let t = rnd() * 10;
-  const set = (bn, x = 0, z = 0) => {
+  const tmpQ3 = new THREE.Quaternion();
+  const set = (bn, x = 0, z = 0, y = 0) => {
     if (!bn) return;
     tmpQ.setFromAxisAngle(bn.ax, x);
     tmpQ2.setFromAxisAngle(bn.az, z);
-    bn.b.quaternion.copy(tmpQ).multiply(tmpQ2).multiply(bn.rest);
+    tmpQ3.setFromAxisAngle(bn.ay, y);
+    bn.b.quaternion.copy(tmpQ3).multiply(tmpQ).multiply(tmpQ2).multiply(bn.rest);
   };
   return {
     root, height: s / p.scale,
     /** mode: 'walk' | 'idle' | 'ride' (Rad/Motorrad) | 'drive' */
     pose(dt, mode = 'walk', speed = 1) {
-      t += dt * speed * (mode === 'walk' ? 6.5 : mode === 'ride' ? 5 : 1);
-      const sw = Math.sin(t);
+      t += dt * speed * (mode === 'walk' ? 6.5 * style.cad : mode === 'ride' ? 5 : 1);
+      const sw = Math.sin(t), cw = Math.cos(t);
       const down = 1.25; // Arme aus der T-Pose nach unten
+      model.position.y = baseY;
       if (mode === 'walk') {
-        set(B.lu, sw * 0.5); set(B.ru, -sw * 0.5);
-        set(B.ll, -Math.max(0, -Math.cos(t)) * 0.7); set(B.rl, -Math.max(0, Math.cos(t)) * 0.7);
-        set(B.la, -sw * 0.45, -down); set(B.ra, sw * 0.45, down);
-        set(B.lf, 0, -0.15); set(B.rf, 0, 0.15);
+        // natürlicher Gang: Becken wippt und dreht, Oberkörper dreht gegen, Knie beugt im Schwung stark und beim
+        // Auftreten leicht (Abfedern), Füße rollen ab, Ellbogen leicht gebeugt, Kopf bleibt ruhig
+        const S = style.stride, kneeSwingL = Math.max(0, -cw), kneeSwingR = Math.max(0, cw);
+        const absorbL = Math.max(0, Math.sin(t + 0.6)) * Math.max(0, cw) * 0.22, absorbR = Math.max(0, -Math.sin(t + 0.6)) * Math.max(0, -cw) * 0.22;
+        set(B.lu, sw * S + 0.06); set(B.ru, -sw * S + 0.06);
+        set(B.ll, -(0.08 + kneeSwingL * 0.95 + absorbL)); set(B.rl, -(0.08 + kneeSwingR * 0.95 + absorbR));
+        set(B.lfoot, Math.max(0, -sw) * 0.25 - kneeSwingL * 0.2); set(B.rfoot, Math.max(0, sw) * 0.25 - kneeSwingR * 0.2);
+        set(B.hips, 0, sw * style.sway, sw * 0.12);
+        set(B.spine, style.lean, -sw * style.sway * 0.6, -sw * 0.14);
+        set(B.chest, 0.02, 0, -sw * 0.08);
+        set(B.head, -style.lean * 0.6 + Math.cos(t * 2) * 0.02, 0, sw * 0.1);
+        set(B.la, -sw * style.arm - 0.05, -down + 0.08); set(B.ra, sw * style.arm - 0.05, down - 0.08);
+        set(B.lf, -0.25 - Math.max(0, sw) * 0.35, -0.12); set(B.rf, -0.25 - Math.max(0, -sw) * 0.35, 0.12);
+        model.position.y = baseY + (Math.abs(cw) - 0.6) * 0.035 * style.bounce;
       } else if (mode === 'ride' || mode === 'drive') {
         const pedal = mode === 'ride' ? Math.sin(t) * 0.35 : 0;
         set(B.lu, 1.35 + pedal); set(B.ru, 1.35 - pedal);

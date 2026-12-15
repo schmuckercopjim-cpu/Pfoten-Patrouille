@@ -191,3 +191,9 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Eigene Stadtmusik, die sich anpasst: tagsüber locker (F-Dur, 96 bpm), abends/nachts ruhig, im Winter mit Glitzer-Glöckchen; im Bus/Zug und im Supermarkt gedämpft.
 - Hundskehle: Unter der Bogenbrücke kann man jetzt durchgehen und durchfahren (das Brückengeländer blockierte fälschlich auch unten).
 
+## 2.9.4 – Hundskehle neu, Radfahren, Passanten, Kierlingbach
+- Hundskehle neu aufgebaut: andere Straßenflächen (z. B. Rathausplatz) ragen nicht mehr als „Deckel“ oder Wand in den Hohlweg – die Durchfahrt unter der Bogenbrücke ist von beiden Seiten offen. Der Stadtbus fährt unten im Hohlweg durch den Bogen.
+- Fahrrad und Dreirad passend zur Figurengröße gebaut; die Figur sitzt aufrecht im Sattel, Füße auf den Pedalen, Hände am Lenker (Beine und Arme per Gelenk-Berechnung), Kurbel dreht mit, Trittfrequenz passt zum Tempo, in Kurven legt man sich mit hinein.
+- Passanten gehen natürlicher: Becken und Oberkörper drehen mit, Knie federn, Füße rollen ab, Arme schwingen locker – jede Person mit eigenem Gang.
+- Kierlingbach: Wege am Ufer liegen jetzt auf der Böschung statt in der Luft; Brücken nur bei echten Querungen; Brückengeländer stehen nicht mehr quer im Weg; über Wasserflächen auf Wegen/Brücken kommt man durch.
+

@@ -11,6 +11,7 @@ import * as PR from './props.js';
 import { heroInstance, heroHeight } from '../heroes3d.js';
 import * as audio from '../audio.js';
 import { HEROES } from '../config.js';
+import { BIKE_GEO, TRIKE_GEO } from '../heroes3d.js';
 import { installTransit } from './transitsys.js';
 import * as T from './transit.js';
 import { CitySound } from './sound.js';
@@ -25,8 +26,8 @@ const range = (a, b) => a + (b - a) * rnd();
 let sharedRenderer = null, sharedCanvas = null;
 // Fahrbare Dinge: Geschwindigkeit (m/s), Sitzhöhe, Pose der Figur, Springen erlaubt?
 const RIDE = {
-  bike: { name: 'Fahrrad', icon: '🚲', v: 11, lift: 0.42, pose: 'ride', jump: false },
-  trike: { name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0.22, pose: 'ride', jump: false },
+  bike: { name: 'Fahrrad', icon: '🚲', v: 11, lift: 0, pose: 'ride', jump: false },
+  trike: { name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0, pose: 'ride', jump: false },
   scooter: { name: 'Scooter', icon: '🛴', v: 9, lift: 0.12, pose: 'scoot', jump: true },
   skate: { name: 'Skateboard', icon: '🛹', v: 8, lift: 0.14, pose: 'skate', jump: true },
 };
@@ -558,6 +559,7 @@ export class CityMode {
     this.roadList = this.data.roads.slice();
     this.roadList.push({ id: 'hkb', t: 'pedestrian', w: MAP.HK_BRIDGE.w, p: [MAP.HK_BRIDGE.a, MAP.HK_BRIDGE.b], bridge: 1, name: MAP.HK_BRIDGE.name, deck: 1, cobble: 1 });
     this.roadIndex();
+    this.findCreekCrossings();
     const main = asphaltTex(), plain = asphaltPlain();
     const po = (f) => ({ polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f, side: THREE.DoubleSide });
     this.roadMats = {
@@ -578,8 +580,8 @@ export class CityMode {
     };
     for (const rd of this.roadList) {
       if (rd.tunnel) continue;
-      const path = samplePath(rd.p);
-      rd.path = path;
+      rd.path = samplePath(rd.p);
+      for (const path of this.cutPieces(rd)) {
       const t = rd.t;
       let yf = yFor(rd);
       if (!yf && rd.name === 'Hundskehle') yf = (x, z) => MAP.roadHeight(x, z, true) + 0.18;
@@ -598,6 +600,7 @@ export class CityMode {
         geos.minor.push(stripGeometry(path, rd.w, 0.18, 1, 8, yf));
       } else if (['pedestrian', 'footway', 'steps', 'cycleway'].includes(t)) geos.walk.push(stripGeometry(path, rd.w, 0.14, rd.w / 2, 3, yf));
       else geos.path.push(stripGeometry(path, rd.w, 0.12, 1, 6, yf));
+      }
     }
     for (const [k, list] of Object.entries(geos)) {
       if (!list.length) continue;
@@ -605,6 +608,50 @@ export class CityMode {
     }
     this.buildBridges();
     this.buildStreetDetails();
+  }
+
+  /** Echte Querungen von Straßen und Wegen über den Kierlingbach finden (vor dem Bau der Straßen). */
+  findCreekCrossings() {
+    this.creekSpans = [];
+    for (const rd of this.roadList) {
+      if (rd.tunnel || rd.deck) continue;
+      const path = rd.path || samplePath(rd.p);
+      let run = null;
+      const flush = () => {
+        if (run && run.e - run.s >= 1) {
+          const a = path.at(Math.max(0, run.s - 4)), b = path.at(Math.min(path.total, run.e + 4));
+          if (run.e - run.s <= 16 && !(MAP.creekDist(a.x, a.z) < 3.6 && MAP.creekDist(b.x, b.z) < 3.6)) {
+            const m = path.at((run.s + run.e) / 2);
+            this.creekSpans.push({ rd, s: run.s, e: run.e, x: m.x, z: m.z, tx: m.tx, tz: m.tz, len: run.e - run.s + 3, w: rd.w });
+          }
+        }
+        run = null;
+      };
+      for (let s0 = 0; s0 <= path.total; s0 += 1) { const p = path.at(s0); if (MAP.creekDist(p.x, p.z) < 3.6) { if (!run) run = { s: s0, e: s0 }; else run.e = s0; } else flush(); }
+      flush();
+    }
+    MAP.setCreekBridges(this.creekSpans);
+  }
+
+  /** Straßenstücke außerhalb des Hohlwegs Hundskehle: andere Straßen dürfen nicht als „Deckel“ oder
+   *  schräge Fläche über bzw. in den Einschnitt ragen (nur die Brücke selbst führt darüber). */
+  cutPieces(rd) {
+    if (rd.bridge || rd.name === 'Hundskehle') return [rd.path];
+    const P = rd.p, xs = P.map((q) => q[0]), zs = P.map((q) => q[1]);
+    if (Math.max(...xs) < -225 || Math.min(...xs) > -100 || Math.max(...zs) < 85 || Math.min(...zs) > 210) return [rd.path];
+    const margin = MAP.HK_CUT.half + 2.6 + rd.w / 2 + 1.6;
+    const inCut = (x, z) => { const { d, s } = MAP.hkProject(x, z); return d < margin && s > 2 && s < MAP.HK_CUT.arch + MAP.HK_CUT.tail && !MAP.onDeck(x, z); };
+    const pieces = []; let cur = [];
+    for (let i = 0; i < P.length - 1; i++) {
+      const [ax, az] = P[i], [bx, bz] = P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+      for (let k = 0; k < n; k++) {
+        const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n;
+        if (inCut(x, z)) { if (cur.length > 1) pieces.push(cur); cur = []; } else cur.push([x, z]);
+      }
+    }
+    const L = P[P.length - 1]; if (!inCut(L[0], L[1])) cur.push(L);
+    if (cur.length > 1) pieces.push(cur);
+    return pieces.filter((q) => q.length > 2).map((q) => samplePath(q));
   }
 
   // ------------------------------------------------------------ Verkehrseinrichtungen & Straßenmöbel aus OpenStreetMap
@@ -704,26 +751,17 @@ export class CityMode {
   buildBridges() {
     const stone = [], rail = [];
     const box = (x, y, z, w, h, d, yaw, list) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.rotateY(yaw); g.translate(x, y, z); list.push(g); };
-    for (const rd of this.roadList) {
-      if (!rd.path || rd.deck) continue;
-      let run = null;
-      const flush = () => {
-        if (!run || run.e - run.s < 1) { run = null; return; }
-        const m = rd.path.at((run.s + run.e) / 2), L = run.e - run.s + 3, yaw = Math.atan2(m.tx, m.tz);
-        const y = (rd.bridge ? this.bridgeY(rd, m.x, m.z) - 0.25 : MAP.roadHeight(m.x, m.z)) + 0.05;
-        box(m.x, y - 0.35, m.z, rd.w + 1.2, 0.7, L, yaw, stone);                    // Tragwerk
-        for (const side of [-1, 1]) {
-          const ox = m.tz * side * (rd.w / 2 + 0.45), oz = -m.tx * side * (rd.w / 2 + 0.45);
-          box(m.x + ox, y + 0.5, m.z + oz, 0.35, 1.0, L, yaw, stone);                // Brüstung
-          this.addBox(m.x + ox, m.z + oz, 0.2, L / 2, -yaw, y + 1);
-        }
-        run = null;
-      };
-      for (let s0 = 0; s0 <= rd.path.total; s0 += 1) {
-        const p = rd.path.at(s0);
-        if (MAP.creekDist(p.x, p.z) < 3.6) { if (!run) run = { s: s0, e: s0 }; else run.e = s0; } else flush();
+    for (const sp of this.creekSpans) {
+      const { rd } = sp, m = rd.path.at((sp.s + sp.e) / 2), L = sp.e - sp.s + 1.5, yaw = Math.atan2(m.tx, m.tz);
+      const y = (rd.bridge ? this.bridgeY(rd, m.x, m.z) - 0.25 : MAP.roadHeight(m.x, m.z)) + 0.05;
+      box(m.x, y - 0.35, m.z, rd.w + 1.2, 0.7, L, yaw, stone);                    // Tragwerk
+      for (const side of [-1, 1]) {
+        const ox = m.tz * side * (rd.w / 2 + 0.45), oz = -m.tx * side * (rd.w / 2 + 0.45);
+        box(m.x + ox, y + 0.5, m.z + oz, 0.35, 1.0, L, yaw, stone);                // Brüstung
+        // Geländer-Kollision nur über dem Wasser, damit Uferwege an den Brückenenden frei anschließen
+        const crossed = [-0.4, -0.2, 0, 0.2, 0.4].some((f) => { const px = m.x + ox + m.tx * f * (sp.e - sp.s), pz = m.z + oz + m.tz * f * (sp.e - sp.s); return this.roadsAt(px, pz).some((o) => o !== rd && ['footway', 'steps', 'path', 'cycleway', 'pedestrian'].includes(o.t)); });
+        if (sp.e - sp.s > 2 && !crossed) { this.addBox(m.x + ox, m.z + oz, 0.15, (sp.e - sp.s) / 2 - 0.8, yaw, y + 1); this.colliders[this.colliders.length - 1].bot = y - 0.6; }
       }
-      flush();
     }
     // Kopfsteinpflaster im Hohlweg (Sohle zwischen den Stützmauern)
     { const C0 = MAP.HK_CUT; const path = samplePath(C0.pts.slice(0, 5));
@@ -1355,7 +1393,9 @@ export class CityMode {
       g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       return g;
     };
-    const make = (type) => type === 'bike' ? V.bike((rnd() * 4) | 0, false).root : type === 'trike' ? trike() : type === 'scooter' ? scooter() : skate();
+    const F = this.hero.model.scale.x; // Räder passend zur Größe der Figur
+    const cycle = (trike) => { const b = V.rideBike((rnd() * 5) | 0, trike ? TRIKE_GEO : BIKE_GEO, trike); b.root.scale.setScalar(F); b.root.userData.crank = b.crank; return b.root; };
+    const make = (type) => type === 'bike' ? cycle(false) : type === 'trike' ? cycle(true) : type === 'scooter' ? scooter() : skate();
     // Radabstellplätze an ihren echten Orten (OSM) mit 1–3 Rädern
     for (const f of this.data.furn || []) {
       if (f.k !== 'bikepark' || !this.free(f.x, f.z, 0.5)) continue;
@@ -1363,7 +1403,7 @@ export class CityMode {
       for (let k = 0; k < n; k++) {
         const x = f.x + k * 0.8, z = f.z, y = height(x, z);
         const rack = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.025, 6, 14, Math.PI), rackMat); rack.position.set(x, y, z + 0.2); rack.rotation.y = Math.PI / 2; this.scene.add(rack);
-        const obj = V.bike((rnd() * 4) | 0, false).root; obj.position.set(x, y + 0.05, z); this.scene.add(obj);
+        const obj = cycle(false); obj.position.set(x, y + 0.02, z); this.scene.add(obj);
         this.rideables.push({ type: 'bike', obj, free: true });
       }
     }
@@ -1418,7 +1458,7 @@ export class CityMode {
     if (this.riding) {
       const r = this.riding; this.riding = null; r.free = true;
       this.hero.setGear?.(false);
-      r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.05, pl.z - Math.sin(pl.face) * 0.8);
+      r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.02, pl.z - Math.sin(pl.face) * 0.8); r.obj.rotation.z = 0; this.hero.root.rotation.z = 0;
       this.say(`${RIDE[r.type].name} abgestellt.`, 1.5);
       audio.play('click');
       return;
@@ -1427,6 +1467,7 @@ export class CityMode {
     if (!r) return;
     r.free = false; this.riding = r;
     this.hero.setGear?.(true);
+    this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : BIKE_GEO);
     audio.play('boing', 0.6);
     this.say(`Los geht’s mit dem ${RIDE[r.type].name}! ${RIDE[r.type].icon} Helm auf, Schoner an – sicher ist sicher! Nochmal tippen zum Absteigen.`, 3);
   }
@@ -1993,7 +2034,7 @@ export class CityMode {
       if (nx < MAP.BOUNDS.minX || nx > MAP.BOUNDS.maxX || nz < MAP.BOUNDS.minZ || nz > MAP.BOUNDS.maxZ) { if (!this.deepMsg) { this.say('Hier endet unser Stadtplan – kehr um!', 2); this.deepMsg = 3; } return false; }
       if (this.blocked(nx, nz, r, pl.y + 0.5)) return false;
       if (this.bumpsInto(nx, nz) > this.bumpsInto(pl.x, pl.z) + 1e-4) return false;
-      if (this.waterAreas.some((a) => a.k === 'water' && B.inPoly(nx, nz, a.p))) return false;
+      if (!this.roadAt(nx, nz, 0.4) && this.waterAreas.some((a) => a.k === 'water' && B.inPoly(nx, nz, a.p))) return false; // über Brücken/Wege darf man
       const step = height(nx, nz) - pl.y;
       if (step > 1.2 && pl.ground) return false;
       return true;
@@ -2021,12 +2062,17 @@ export class CityMode {
     const lift = this.riding ? RIDE[this.riding.type].lift : 0;
     h.root.position.set(pl.x, pl.y + lift, pl.z);
     h.root.rotation.y = pl.face;
-    if (this.riding) { const o = this.riding.obj; o.position.set(pl.x, pl.y + 0.02, pl.z); o.rotation.y = pl.face; if (this.riding.type === 'bike') o.rotation.z = -Math.max(-0.3, Math.min(0.3, (this.turnRate || 0) * 0.08)); }
+    if (this.riding) {
+      const o = this.riding.obj; o.position.set(pl.x, pl.y + 0.01, pl.z); o.rotation.y = pl.face;
+      const bank = this.riding.type === 'bike' ? -Math.max(-0.25, Math.min(0.25, (this.turnRate || 0) * 0.07)) : 0;
+      o.rotation.z = bank; h.root.rotation.z = bank; // Fahrer legt sich mit in die Kurve
+      if (o.userData.crank) o.userData.crank.rotation.x = h.phase?.() || 0;
+    } else h.root.rotation.z = 0;
     this.heroLight.position.set(pl.x + Math.sin(this.camYaw) * 2, pl.y + 2.2, pl.z + Math.cos(this.camYaw) * 2);
     this.heroLight.intensity = (this.night || 0) * 6;
     pl.cheer = Math.max(0, pl.cheer - dt);
     let anim = 'idle', speed = 1;
-    if (this.riding) { const R0 = RIDE[this.riding.type]; anim = pl.ground ? R0.pose : 'jump'; speed = R0.pose === 'ride' ? pl.speed / 4 : 1; }
+    if (this.riding) { const R0 = RIDE[this.riding.type]; anim = pl.ground ? R0.pose : 'jump'; speed = R0.pose === 'ride' ? pl.speed / R0.v : 1; }
     else if (pl.bump > 0.5) anim = 'hurt';
     else if (!pl.ground) anim = pl.vy > 0 ? 'jump' : 'fall';
     else if (pl.cheer > 0) anim = 'cheer';

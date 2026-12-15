@@ -179,8 +179,20 @@ export function onDeck(x, z) {
 }
 /** Höhe für Straßen: über den Bach führen Brücken (kein Graben). Die Hundskehle liegt im Hohlweg,
  *  andere Straßen führen über das Brückendeck (dort Platzniveau), sonst folgen sie dem Gelände. */
+let creekBridges = [];
+/** Brücken über den Kierlingbach (nur echte Querungen): dort bleibt die Straße eben, sonst folgt sie dem Bachufer. */
+export function setCreekBridges(list) { creekBridges = list; }
+function onCreekBridge(x, z) {
+  for (const b of creekBridges) {
+    const dx = x - b.x, dz = z - b.z;
+    if (Math.abs(dx * b.tx + dz * b.tz) < b.len / 2 + 2.5 && Math.abs(-dx * b.tz + dz * b.tx) < b.w / 2 + 1.2) return true;
+  }
+  return false;
+}
 export function roadHeight(x, z, isHK = false) {
   const c = cutDepth(x, z);
-  if (!c) return surface(x, z);
-  return surface(x, z) - (isHK || !onDeck(x, z) ? c : 0);
+  let h = surface(x, z) - (c && (isHK || !onDeck(x, z)) ? c : 0);
+  const dc = creekDist(x, z);
+  if (dc < 7 && !onCreekBridge(x, z)) h -= (1 - dc / 7) * 2.3; // Weg am Bach entlang: auf dem Ufer, nicht in der Luft
+  return h;
 }
