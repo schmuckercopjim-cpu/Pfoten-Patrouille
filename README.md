@@ -221,3 +221,9 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Propellermaschine neu modelliert: runder Rumpf, abgerundete Flügel und Leitwerk, Radverkleidungen, gewölbte Windschutzscheibe.
 - Hindernisse (Häuser, Bäume, Laternen) bremsen und drehen das Flugzeug ab; harte Landungen bremsen. Aussteigen erst nach Landung und Stillstand. Verfolgerkamera dreht bei Loopings mit.
 
+## 2.10.1 – Einfacher fliegen, Höhenmesser, Dachlandung
+- Joystick loslassen: das Flugzeug kehrt automatisch in die Waagrechte zurück (auch aus Looping oder Rückenlage); sanftere Ruder.
+- Höhenmesser links im Bild (Meter über Grund, Skala 0–200 m, Anzeige „am Boden“ / „auf Dach“).
+- Landen auf Gebäuden: auf Dächern aufsetzen, aussteigen und auf dem Dach herumlaufen.
+- Fehler behoben: die Steinfigur an der Johannesbrücke stand versehentlich 255 m hoch in der Kartenmitte (der „riesige Turm mit der Kugel“).
+

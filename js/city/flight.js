@@ -104,6 +104,18 @@ export function buildPlane() {
 }
 
 export const FlightMixin = {
+  /** Dachhöhe, wenn man sich (fast) auf dem Dach eines Gebäudes befindet – sonst null. Zum Landen und Herumlaufen auf Dächern. */
+  roofAt(x, z, y) {
+    let best = null;
+    for (const c of this.near(x, z)) {
+      if (c.type !== 'poly' || c.top == null || y < c.top - 1.2) continue;
+      if (x < c.x0 || x > c.x1 || z < c.z0 || z > c.z1) continue;
+      if (!this.inPolyC(x, z, c)) continue;
+      if (best == null || c.top > best) best = c.top;
+    }
+    return best;
+  },
+
   startFlight(obj) {
     const pl = this.player;
     this.fl = { q: new THREE.Quaternion().setFromAxisAngle(UP, obj.rotation.y), v: 0, ground: true, mode: 0, crash: 0, lastJet: -9, msgT: 0 };
@@ -147,13 +159,21 @@ export const FlightMixin = {
       f.q.premultiply(tmpQ.setFromAxisAngle(UP, yaw));
       if (jy > 0.2 && f.v > 9) { f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -jy * 1.2 * dt)); f.ground = false; }
     } else {
-      const rate = 1 + f.mode * 0.25;
-      f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -jy * 1.7 * rate * dt));   // Nase hoch/runter (Loopings)
-      f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), jx * 2.8 * rate * dt));    // Rollen (Pirouetten)
-      f.q.premultiply(tmpQ.setFromAxisAngle(UP, right.y * 1.5 * dt));                         // Schräglage → Kurve
-      if (Math.abs(jx) < 0.1 && upY > 0.3) { // ohne Eingabe richtet sich das Flugzeug langsam wieder gerade auf
+      const rate = 1 + f.mode * 0.2;
+      f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -jy * 1.3 * rate * dt));   // Nase hoch/runter (Loopings)
+      f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), jx * 2.0 * rate * dt));    // Rollen (Pirouetten)
+      f.q.premultiply(tmpQ.setFromAxisAngle(UP, right.y * 1.6 * dt));                         // Schräglage → Kurve
+      // Joystick losgelassen: automatisch zurück in die Waagrechte (auch aus Rückenlage oder Looping)
+      const idleX = Math.abs(jx) < 0.12, idleY = Math.abs(jy) < 0.12;
+      if (idleX && idleY) {
+        const level = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(fwd.x, fwd.z));
+        f.q.slerp(level, Math.min(1, dt * 2.2));
+      } else if (idleX) {
         const bank = Math.atan2(right.y, upY);
-        f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), bank * Math.min(1, dt * 1.3)));
+        f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), bank * Math.min(1, dt * 2.2)));
+      } else if (idleY && upY > 0) {
+        const pitch = Math.asin(Math.max(-1, Math.min(1, fwd.y)));
+        f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch * Math.min(1, dt * 2.2)));
       }
       if (f.v < 9) f.q.premultiply(tmpQ.setFromAxisAngle(tmpV2.set(-fwd.z, 0, fwd.x).normalize(), -(9 - f.v) * 0.12 * dt)); // zu langsam: Nase sinkt
     }
@@ -175,7 +195,7 @@ export const FlightMixin = {
       if (ny < floor + 0.02) { // Boden: aufsetzen
         if (!f.ground && fwd.y < -0.35 && f.v > 14) { f.v *= 0.5; audio.play('hurt', 0.5); if (f.msgT <= 0) { this.say('Harte Landung! 😅', 1.6); f.msgT = 2; } }
         ny = floor + 0.02;
-        if (!f.ground && fwd.y <= 0.05) { f.ground = true; f.q.setFromAxisAngle(UP, Math.atan2(fwd.x, fwd.z)); }
+        if (!f.ground && fwd.y <= 0.05) { f.ground = true; f.q.setFromAxisAngle(UP, Math.atan2(fwd.x, fwd.z)); if (this.roofAt(nx, nz, ny + 0.1) != null && f.msgT <= 0) { this.say('🏠 Auf dem Dach gelandet!', 2); f.msgT = 2; } }
       }
       if (ny > floor + CEIL) { ny = floor + CEIL; f.q.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.8 * dt)); }
       const c = this.blocked(nx, nz, 0.5, ny + 0.3);
@@ -222,6 +242,7 @@ export const FlightMixin = {
   /** Boden-/Straßenhöhe an einer Stelle (Brücken nur, wenn man darüber ist) */
   floorAt(x, z, y) {
     let floor = height(x, z);
+    const roof = this.roofAt(x, z, y); if (roof != null) floor = Math.max(floor, roof);
     for (const rd of this.roadsAt(x, z)) {
       const lvl = rd.bridge ? this.bridgeY(rd, x, z) : MAP.roadHeight(x, z, rd.name === 'Hundskehle') + 0.18;
       if (y > lvl - 1.4 || lvl < floor + 0.5) floor = Math.max(floor, lvl);

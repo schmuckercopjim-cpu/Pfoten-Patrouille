@@ -388,6 +388,8 @@ export class CityMode {
     }
   }
   near(x, z) { return this.grid.get(Math.floor(x / 40) * 10007 + Math.floor(z / 40)) || []; }
+  inPolyC(x, z, c) { return B.inPoly(x, z, c.poly) && !c.holes.some((h) => B.inPoly(x, z, h)); }
+
   blocked(x, z, r, y = -Infinity) {
     for (const c of this.near(x, z)) {
       if (c.top != null && y > c.top) continue;
@@ -803,7 +805,7 @@ export class CityMode {
     }
     // Steinfigur auf Sockel an der Albrechtsbergergasse
     { const sx = HB.cx + HB.tz * (C.half + 4) + HB.tx * 3, sz = HB.cz - HB.tx * (C.half + 4) + HB.tz * 3, sy = MAP.surface(sx, sz);
-      const fig = L.column(80, false); fig.scale.setScalar(0.03); fig.position.set(sx, sy, sz); this.scene.add(mergeStatic(fig)); this.addCircle(sx, sz, 0.8, sy + 4); }
+      const fig = mergeStatic(L.column(80, false)); fig.scale.setScalar(0.03); fig.position.set(sx, sy, sz); this.scene.add(fig); /* Maßstab erst nach dem Zusammenfassen setzen – sonst stand die Figur 255 m hoch in der Kartenmitte */ this.addCircle(sx, sz, 0.8, sy + 4); }
     // Geländer (schwarzes Eisen) entlang der Brückenränder und auf den Stützmauern
     const fence = (x0, z0, x1, z1, y0, y1) => {
       const L = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 1.2));
@@ -1484,9 +1486,9 @@ export class CityMode {
     if (this.riding) {
       if (this.riding.type === 'plane' && this.fl && !(this.fl.ground && this.fl.v < 3)) { this.say('✈️ Erst landen und anhalten: Gas loslassen, sanft runter, ausrollen lassen.', 2.2); audio.play('click'); return; }
       const r = this.riding; this.riding = null; r.free = true; pl.flyH = 0;
-      if (r.type === 'plane') { this.setPlaneMode(0, true); r.obj.userData.beaconMat.emissiveIntensity = 0; r.obj.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.hero.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.camera.up.set(0, 1, 0); this.fl = null; this.jet = false; pl.y = height(pl.x, pl.z); }
+      if (r.type === 'plane') { this.setPlaneMode(0, true); r.obj.userData.beaconMat.emissiveIntensity = 0; r.obj.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.hero.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.camera.up.set(0, 1, 0); this.fl = null; this.jet = false; this._exitY = pl.y; }
       this.hero.setGear?.(false);
-      if (r.type === 'plane') { pl.x += Math.cos(pl.face) * 1.6 * (this.hero.model.scale.x || 1); pl.z -= Math.sin(pl.face) * 1.6 * (this.hero.model.scale.x || 1); }
+      if (r.type === 'plane') { const y0 = this._exitY ?? pl.y; pl.x += Math.cos(pl.face) * 1.6 * (this.hero.model.scale.x || 1); pl.z -= Math.sin(pl.face) * 1.6 * (this.hero.model.scale.x || 1); pl.y = this.floorAt(pl.x, pl.z, y0 + 0.3); pl.vy = 0; } // auch auf Dächern aussteigen
       else { r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.02, pl.z - Math.sin(pl.face) * 0.8); r.obj.rotation.z = 0; }
       this.hero.root.rotation.z = 0; this.hero.root.rotation.x = 0;
       this.say(`${RIDE[r.type].name} abgestellt.`, 1.5);
@@ -2099,6 +2101,7 @@ export class CityMode {
     if (water && !pl.inWater && pl.ground) audio.play('splash', 0.6);
     pl.inWater = water;
     let floor = g;
+    { const roof = this.roofAt(pl.x, pl.z, pl.y); if (roof != null) floor = Math.max(floor, roof); } // auf Dächern stehen/gehen
     for (const rd of this.roadsAt(pl.x, pl.z)) {
       const lvl = rd.bridge ? this.bridgeY(rd, pl.x, pl.z) : MAP.roadHeight(pl.x, pl.z, rd.name === 'Hundskehle') + 0.18;
       if (pl.y > lvl - 1.4 || lvl < g + 0.5) floor = Math.max(floor, lvl);
@@ -2355,6 +2358,18 @@ export class CityMode {
     const bo = this.aboard ? (this.canAlight() ? 'out' : 'ride') : (this.boardable() ? 'in' : null);
     if (bo) btn('transit', W - 80, H - 210, 40, bo === 'ride' ? 'rgba(120,120,120,0.85)' : 'rgba(27,127,58,0.92)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText(bo === 'in' ? (this.boardable().type === 'train' ? '🚆' : '🚌') : '🚏', x, yy + 2); g.font = F(12, 800); g.fillStyle = '#fff'; g.fillText(bo === 'in' ? 'Einsteigen' : bo === 'out' ? 'Aussteigen' : 'Fahrt…', x, yy + 54); });
     else delete this.btn.transit;
+    if (this.riding?.type === 'plane' && this.fl) { // Höhenmesser
+      const hgt = Math.max(0, this.player.flyH || 0), bx = 18, by = H * 0.32, bh = H * 0.3, maxH = 220;
+      g.fillStyle = 'rgba(20,28,40,0.7)'; g.beginPath(); g.roundRect(bx - 6, by - 34, 74, bh + 60, 12); g.fill();
+      g.fillStyle = '#fff'; g.font = F(12, 800); g.textAlign = 'left'; g.fillText('HÖHE', bx + 4, by - 16);
+      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(bx + 4, by, 10, bh);
+      const k = Math.min(1, Math.sqrt(hgt / maxH)); // Wurzel-Skala: unten feiner
+      g.fillStyle = hgt < 1 ? '#9aa4ad' : '#4fc3f7'; g.fillRect(bx + 4, by + bh * (1 - k), 10, bh * k);
+      g.font = F(10, 700); g.fillStyle = 'rgba(255,255,255,0.8)';
+      for (const m of [0, 10, 50, 100, 200]) { const yy = by + bh * (1 - Math.sqrt(m / maxH)); g.fillRect(bx + 15, yy, 5, 1.5); g.fillText(String(m), bx + 23, yy + 4); }
+      g.font = F(17, 900); g.fillStyle = '#fff'; g.fillText(`${Math.round(hgt)} m`, bx + 2, by + bh + 20);
+      if (this.fl.ground) { g.font = F(10, 700); g.fillStyle = '#ffd400'; g.fillText(this.roofAt(this.player.x, this.player.z, this.player.y) != null ? 'auf Dach' : 'am Boden', bx + 2, by - 34 + 12); }
+    }
     if (this.riding?.type === 'plane') btn('jet', W - 270, H - 100, 34, this.fl?.mode === 2 ? 'rgba(255,90,20,0.95)' : this.jet ? 'rgba(42,108,255,0.95)' : 'rgba(60,70,90,0.85)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(this.fl?.mode === 2 ? '🔥🔥' : '🔥', x, yy + 2); g.font = F(11, 800); g.fillStyle = '#fff'; g.fillText(['Propeller', 'Düsenjet', 'Nachbrenner'][this.fl?.mode || 0], x, yy + 48); });
     else delete this.btn.jet;
     if (!this.aboard && this.nearTaxi()) btn('taxi', W - 270, H - 100, 34, 'rgba(255,212,0,0.95)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText('🚕', x, yy + 2); });
