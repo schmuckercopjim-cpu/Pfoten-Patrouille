@@ -215,3 +215,9 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Im Flugzeug gibt es einen 🔥-Knopf (Taste J): Düsenantrieb an/aus. Mit Düse fliegt das Flugzeug gut doppelt so schnell (bis ca. 30 m/s), aus den zwei Düsen kommen blaue Flammen, das Motorgeräusch wird höher.
 - Das Blaulicht am Leitwerk blinkt nur, solange der Düsenantrieb an ist.
 
+## 2.10.0 – Freies Fliegen in 3D
+- Flugzeug-Steuerung: grüner Knopf = GAS (gedrückt halten, Leertaste), Joystick hoch/runter = Nase hoch/runter (ganze Loopings möglich), links/rechts = rollen (Pirouetten) mit Kurvenflug; ohne Eingabe richtet sich das Flugzeug langsam gerade auf. Am Boden rollen und lenken, ab etwa 32 km/h mit Joystick hoch abheben. Bis 220 m hoch.
+- 🔥-Knopf: einmal = Düsenjet (grau, größer, gepfeilte Flügel, Glaskuppel, Doppelleitwerk, Blaulicht, doppelt so schnell); zweimal schnell = Nachbrenner (nochmal doppelt so schnell, riesiger feuriger Strahl mit Glühen); beim Nachbrenner zweimal schnell = zurück zur weißen Propellermaschine.
+- Propellermaschine neu modelliert: runder Rumpf, abgerundete Flügel und Leitwerk, Radverkleidungen, gewölbte Windschutzscheibe.
+- Hindernisse (Häuser, Bäume, Laternen) bremsen und drehen das Flugzeug ab; harte Landungen bremsen. Aussteigen erst nach Landung und Stillstand. Verfolgerkamera dreht bei Loopings mit.
+

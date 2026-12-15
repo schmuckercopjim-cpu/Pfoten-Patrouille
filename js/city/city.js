@@ -15,6 +15,7 @@ import { BIKE_GEO, TRIKE_GEO, MOTO_GEO, PLANE_GEO } from '../heroes3d.js';
 import { installTransit } from './transitsys.js';
 import * as T from './transit.js';
 import { CitySound } from './sound.js';
+import { installFlight, buildPlane } from './flight.js';
 
 const { height } = MAP;
 const HERO_H = { bello: 1.15, mieze: 1.0, piep: 0.78 };
@@ -1452,7 +1453,7 @@ export class CityMode {
       for (let t = 0; t < 200; t++) {
         const a = rnd() * Math.PI * 2, r = range(2, nm.r * 0.8), x = nm.x + Math.cos(a) * r, z = nm.z + Math.sin(a) * r;
         if (!this.free(x, z, 1.6 * F) || this.blocked(x, z, 1.4 * F)) continue;
-        const pp = V.patrolPlane(); pp.root.scale.setScalar(F); pp.root.userData.prop = pp.prop; pp.root.userData.beacon = pp.beacon; pp.root.userData.flames = pp.flames;
+        const pp = { root: buildPlane() }; pp.root.scale.setScalar(F);
         pp.root.position.set(x, height(x, z) + 0.01, z); pp.root.rotation.y = rnd() * 6; this.scene.add(pp.root);
         this.rideables.push({ type: 'plane', obj: pp.root, free: true });
         break;
@@ -1481,11 +1482,13 @@ export class CityMode {
   toggleRide() {
     const pl = this.player;
     if (this.riding) {
-      if (this.riding.type === 'plane' && (pl.flyH || 0) > 0.4) { this.say('✈️ Erst landen: langsamer werden, bis das Flugzeug am Boden ist.', 2); audio.play('click'); return; }
+      if (this.riding.type === 'plane' && this.fl && !(this.fl.ground && this.fl.v < 3)) { this.say('✈️ Erst landen und anhalten: Gas loslassen, sanft runter, ausrollen lassen.', 2.2); audio.play('click'); return; }
       const r = this.riding; this.riding = null; r.free = true; pl.flyH = 0;
-      if (this.jet) { this.jet = false; r.obj.userData.flames.visible = false; r.obj.userData.beacon.material.emissiveIntensity = 0; }
+      if (r.type === 'plane') { this.setPlaneMode(0, true); r.obj.userData.beaconMat.emissiveIntensity = 0; r.obj.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.hero.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.camera.up.set(0, 1, 0); this.fl = null; this.jet = false; pl.y = height(pl.x, pl.z); }
       this.hero.setGear?.(false);
-      r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.02, pl.z - Math.sin(pl.face) * 0.8); r.obj.rotation.z = 0; this.hero.root.rotation.z = 0;
+      if (r.type === 'plane') { pl.x += Math.cos(pl.face) * 1.6 * (this.hero.model.scale.x || 1); pl.z -= Math.sin(pl.face) * 1.6 * (this.hero.model.scale.x || 1); }
+      else { r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.02, pl.z - Math.sin(pl.face) * 0.8); r.obj.rotation.z = 0; }
+      this.hero.root.rotation.z = 0; this.hero.root.rotation.x = 0;
       this.say(`${RIDE[r.type].name} abgestellt.`, 1.5);
       audio.play('click');
       return;
@@ -1496,9 +1499,9 @@ export class CityMode {
     this.hero.setGear?.(true);
     this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : r.type === 'moto' ? MOTO_GEO : r.type === 'plane' ? PLANE_GEO : BIKE_GEO);
     this.jet = false;
-    if (r.type === 'plane') { this.flyAlt = 2.2; this.hero.setGear?.(false); }
+    if (r.type === 'plane') { this.hero.setGear?.(false); this.startFlight(r.obj); }
     audio.play('boing', 0.6);
-    if (r.type === 'plane') this.say('✈️ Polizeiflugzeug! Losfahren zum Abheben (Rennen-Taste = schneller). Sprung-Taste: Flughöhe 1,5 m ↔ 3 m. Zum Landen langsamer werden.', 4.5);
+    if (r.type === 'plane') this.say('✈️ Grüner Knopf halten = Gas. Joystick: hoch/runter = steigen/sinken (Looping!), links/rechts = rollen. Ab Tempo mit Joystick hoch abheben. 🔥 = Düsenjet, 2× schnell = Nachbrenner.', 6);
     else if (r.type === 'moto') this.say('🏍️ Goldenes Motorrad! Helm auf – und jetzt richtig Gas geben (Rennen-Taste)! Nochmal tippen zum Absteigen.', 3.5);
     else this.say(`Los geht’s mit dem ${RIDE[r.type].name}! ${RIDE[r.type].icon} Helm auf, Schoner an – sicher ist sicher! Nochmal tippen zum Absteigen.`, 3);
   }
@@ -1954,10 +1957,11 @@ export class CityMode {
     const cv = this.overlay;
     this.btn = {};
     const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height }; };
+    this.held = new Set(); this.heldPtr = new Map();
     this.onDown = (e) => {
       if (this.paused) return;
       const p = pt(e);
-      for (const [k, b] of Object.entries(this.btn)) if (b.w ? (Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.y - b.y) < b.h / 2) : Math.hypot(p.x - b.x, p.y - b.y) < b.r) { this.press(k); e.preventDefault(); return; }
+      for (const [k, b] of Object.entries(this.btn)) if (b.w ? (Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.y - b.y) < b.h / 2) : Math.hypot(p.x - b.x, p.y - b.y) < b.r) { this.held.add(k); this.heldPtr.set(e.pointerId, k); this.press(k); e.preventDefault(); return; }
       if (p.x < p.w * 0.45 && p.y > p.h * 0.3 && !this.input.stick) this.input.stick = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y };
       else if (!this.input.look) this.input.look = { id: e.pointerId, x: p.x, y: p.y };
       cv.setPointerCapture?.(e.pointerId);
@@ -1969,6 +1973,7 @@ export class CityMode {
       if (lk && lk.id === e.pointerId) { this.camYaw -= (p.x - lk.x) * 0.008; this.camPitch = Math.min(0.9, Math.max(0.08, this.camPitch + (p.y - lk.y) * 0.004)); lk.x = p.x; lk.y = p.y; this.lookT = 2; }
     };
     this.onUp = (e) => {
+      if (this.heldPtr.has(e.pointerId)) { this.held.delete(this.heldPtr.get(e.pointerId)); this.heldPtr.delete(e.pointerId); }
       if (this.input.stick?.id === e.pointerId) this.input.stick = null;
       if (this.input.look?.id === e.pointerId) this.input.look = null;
     };
@@ -1997,14 +2002,13 @@ export class CityMode {
     if (k === 'transit') { this.pressTransit(); return; }
     if (k === 'jet') {
       if (this.riding?.type !== 'plane') return;
-      this.jet = !this.jet; audio.play(this.jet ? 'boing' : 'click', 0.7);
-      this.say(this.jet ? '🔥 Düsenantrieb AN – Blaulicht an, volle Kraft!' : 'Düsenantrieb aus.', 1.6);
+      this.pressJet();
       return;
     }
     if (k === 'taxi') { if (this.nearTaxi() || this.taxiMenu) { this.taxiMenu = !this.taxiMenu; audio.play('click'); } return; }
     if (k.startsWith('taxi:')) { this.taxiTo(k.slice(5)); return; }
     if (this.aboard && (k === 'jump' || k === 'voice')) return;
-    if (k === 'jump' && this.riding?.type === 'plane') { this.flyAlt = this.flyAlt > 2.5 ? 1.5 : this.flyAlt < 2 ? 2.2 : 3; audio.play('click'); this.say(`✈️ Flughöhe ${this.flyAlt.toFixed(1).replace('.', ',')} m`, 1.2); return; }
+    if (k === 'jump' && this.riding?.type === 'plane') return; // grüner Knopf = Gas (gedrückt halten)
     if (k === 'jump' && this.riding && !RIDE[this.riding.type].jump) { audio.play('click'); return; }
     if (k === 'jump' && pl.ground) { pl.vy = this.heroId === 'mieze' ? 7.2 : this.heroId === 'piep' ? 6.2 : 6.6; pl.ground = false; audio.play('jump', 0.7, true); }
     if (k === 'voice') {
@@ -2053,6 +2057,8 @@ export class CityMode {
     if (inp.stick) { const dx = inp.stick.x - inp.stick.x0, dy = inp.stick.y - inp.stick.y0, l = Math.hypot(dx, dy), m = Math.min(1, l / 60); if (l > 6) { jx = dx / l * m; jy = -dy / l * m; } }
     if (k.has('ArrowLeft') || k.has('KeyA')) jx -= 1; if (k.has('ArrowRight') || k.has('KeyD')) jx += 1;
     if (k.has('ArrowUp') || k.has('KeyW')) jy += 1; if (k.has('ArrowDown') || k.has('KeyS')) jy -= 1;
+    if (this.riding?.type === 'plane' && this.fl) { this.updateFlight(dt, jx, jy); this.pickups(); return; }
+    this.camera.up.set(0, 1, 0);
     const run = k.has('ShiftLeft') || Math.hypot(jx, jy) > 0.75;
     const mag = Math.min(1, Math.hypot(jx, jy));
     const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw), rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
@@ -2154,7 +2160,11 @@ export class CityMode {
     if (!this.camInit) { cam.position.set(cx, cy, cz); this.camInit = true; }
     cam.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 8));
     cam.lookAt(pl.x, pl.y + 1, pl.z);
-    // Orte & Pfotenmarken
+    this.pickups();
+  }
+
+  pickups() {
+    const pl = this.player;
     this.checkPlaces();
     for (const p of this.paws) {
       if (this.found.has(p.i)) continue;
@@ -2337,14 +2347,15 @@ export class CityMode {
     g.beginPath(); g.arc(kx, ky, 28, 0, 7); g.fill();
     g.globalAlpha = 1;
     const btn = (key, x, yy, r, color, draw) => { this.btn[key] = { x, y: yy, r }; g.fillStyle = color; g.beginPath(); g.arc(x, yy, r, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 3; g.stroke(); draw(x, yy); };
-    btn('jump', W - 80, H - 90, 46, 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x, yy - 18); g.lineTo(x + 18, yy + 4); g.lineTo(x + 7, yy + 4); g.lineTo(x + 7, yy + 18); g.lineTo(x - 7, yy + 18); g.lineTo(x - 7, yy + 4); g.lineTo(x - 18, yy + 4); g.closePath(); g.fill(); });
+    if (this.riding?.type === 'plane') btn('jump', W - 80, H - 90, 46, this.held?.has('jump') ? 'rgba(46,140,50,0.95)' : 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.font = F(20, 900); g.textAlign = 'center'; g.fillText('GAS', x, yy + 2); g.font = F(11, 800); g.fillText(`${Math.round((this.fl?.v || 0) * 3.6)} km/h`, x, yy + 62); });
+    else btn('jump', W - 80, H - 90, 46, 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x, yy - 18); g.lineTo(x + 18, yy + 4); g.lineTo(x + 7, yy + 4); g.lineTo(x + 7, yy + 18); g.lineTo(x - 7, yy + 18); g.lineTo(x - 7, yy + 4); g.lineTo(x - 18, yy + 4); g.closePath(); g.fill(); });
     const nr = this.riding || this.nearRideable();
     if (nr) btn('ride', W - 175, H - 150, 34, 'rgba(45,125,210,0.92)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(this.riding ? '⬇️' : RIDE[nr.type].icon, x, yy + 2); });
     else delete this.btn.ride;
     const bo = this.aboard ? (this.canAlight() ? 'out' : 'ride') : (this.boardable() ? 'in' : null);
     if (bo) btn('transit', W - 80, H - 210, 40, bo === 'ride' ? 'rgba(120,120,120,0.85)' : 'rgba(27,127,58,0.92)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText(bo === 'in' ? (this.boardable().type === 'train' ? '🚆' : '🚌') : '🚏', x, yy + 2); g.font = F(12, 800); g.fillStyle = '#fff'; g.fillText(bo === 'in' ? 'Einsteigen' : bo === 'out' ? 'Aussteigen' : 'Fahrt…', x, yy + 54); });
     else delete this.btn.transit;
-    if (this.riding?.type === 'plane') btn('jet', W - 270, H - 100, 34, this.jet ? 'rgba(42,108,255,0.95)' : 'rgba(60,70,90,0.85)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText('🔥', x, yy + 2); g.font = F(11, 800); g.fillStyle = '#fff'; g.fillText(this.jet ? 'Düse AN' : 'Düse', x, yy + 48); });
+    if (this.riding?.type === 'plane') btn('jet', W - 270, H - 100, 34, this.fl?.mode === 2 ? 'rgba(255,90,20,0.95)' : this.jet ? 'rgba(42,108,255,0.95)' : 'rgba(60,70,90,0.85)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(this.fl?.mode === 2 ? '🔥🔥' : '🔥', x, yy + 2); g.font = F(11, 800); g.fillStyle = '#fff'; g.fillText(['Propeller', 'Düsenjet', 'Nachbrenner'][this.fl?.mode || 0], x, yy + 48); });
     else delete this.btn.jet;
     if (!this.aboard && this.nearTaxi()) btn('taxi', W - 270, H - 100, 34, 'rgba(255,212,0,0.95)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText('🚕', x, yy + 2); });
     else delete this.btn.taxi;
@@ -2397,3 +2408,5 @@ function wrap(g, text, maxW) {
 }
 
 installTransit(CityMode, { samplePath, audio });
+
+installFlight(CityMode);
