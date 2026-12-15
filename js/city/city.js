@@ -280,9 +280,10 @@ export class CityMode {
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.3, 6000);
     this.build();
     // Spieler
-    const start = sv.x != null ? { x: sv.x, z: sv.z } : { x: -45, z: 232 };
-    this.player = { x: start.x, z: start.z, y: height(start.x, start.z), vy: 0, ground: true, speed: 0, face: sv.face ?? Math.PI, cheer: 0, bump: 0, inWater: false };
-    this.camYaw = sv.camYaw ?? 0.2;
+    // Start immer am Rathausplatz (Fortschritt wie Pfotenmarken und Orte bleibt gespeichert)
+    const start = { x: -45, z: 232 };
+    this.player = { x: start.x, z: start.z, y: height(start.x, start.z), vy: 0, ground: true, speed: 0, face: Math.PI, cheer: 0, bump: 0, inWater: false };
+    this.camYaw = 0.2;
     this.camPitch = 0.3;
     this.hero = heroInstance(this.heroId, { scale: HERO_H[this.heroId] / heroHeight(this.heroId), turn: 0 });
     this.scene.add(this.hero.root);
@@ -301,7 +302,7 @@ export class CityMode {
     P.loadPeople().then(() => { if (!this.dead) this.spawnPeople(); });
     this.loadProps();
     this.say(`Kommissarin Klecks: Professor Zahnrad hat ${MAP.PAWS.length} goldene Pfotenmarken in Klosterneuburg versteckt. Findet sie alle!`, 6);
-    if (sv.x != null) this.say('Willkommen zurück! Du bist dort, wo du aufgehört hast.', 3);
+    if (sv.x != null) this.say('Willkommen zurück am Rathausplatz! Deine gefundenen Pfotenmarken und Orte sind gespeichert.', 3);
     this.say('Stadtplan: © OpenStreetMap-Mitwirkende · Gelände: EU-DEM (Copernicus)', 4);
   }
 
