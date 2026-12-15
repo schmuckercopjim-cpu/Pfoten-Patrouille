@@ -106,10 +106,11 @@ export function car(seed, kind = 'car') {
 }
 
 /** Fahrrad (+z). Rückgabe { root, seat } – Fahrer setzt sich auf seat. */
-export function bike(seed, motor = false) {
-  const key = motor ? 'moto' : `bike_${seed % 4}`;
+export const GOLD = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.85, roughness: 0.25, emissive: 0x2a1c00, emissiveIntensity: 0.3 });
+export function bike(seed, motor = false, gold = false) {
+  const key = motor ? (gold ? 'moto_gold' : 'moto') : `bike_${seed % 4}`;
   if (!geoCache.has(key)) {
-    const frame = motor ? [0x1b1b1b, 0xc0392b, 0x2e86de][seed % 3] : [0x2e86de, 0xc0392b, 0x27ae60, 0xf1c40f][seed % 4];
+    const frame = gold ? 0xffc83a : motor ? [0x1b1b1b, 0xc0392b, 0x2e86de][seed % 3] : [0x2e86de, 0xc0392b, 0x27ae60, 0xf1c40f][seed % 4];
     const p = [];
     const r = motor ? 0.32 : 0.34;
     for (const z of [-0.55, 0.55]) {
@@ -133,7 +134,7 @@ export function bike(seed, motor = false) {
   }
   const g = geoCache.get(key);
   const root = new THREE.Group();
-  const m = new THREE.Mesh(g.body, BODY); m.castShadow = true; root.add(m);
+  const m = new THREE.Mesh(g.body, gold ? GOLD : BODY); m.castShadow = true; root.add(m);
   root.add(new THREE.Mesh(g.lights, LIGHTS));
   const seat = new THREE.Group(); seat.position.set(0, motor ? 0.5 : 0.48, motor ? -0.5 : -0.62); root.add(seat);
   if (motor) { // Helm
@@ -235,4 +236,37 @@ export function train(cars = 4) {
   const m = new THREE.Mesh(mergeGeometries(p), BODY); m.castShadow = true; g.add(m);
   g.add(new THREE.Mesh(mergeGeometries(lights), LIGHTS));
   return g;
+}
+
+/** Goldenes Motorrad für die Figur (Maße in Figur-Einheiten, passend zu MOTO_GEO): Goldtank und -verkleidung,
+ *  Chromgabel, Motorblock, Auspuff, Scheinwerfer. Rückgabe { root }. */
+export function goldMoto(G) {
+  if (!geoCache.has('goldmoto')) {
+    const gold = [], dark = [], W = G.wheel, [sy, sz] = G.seat, [by, bz] = G.bar;
+    const gp = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => gold.push(part(geo, 0xffc83a, x, y, z, rx, ry, rz));
+    const dp = (geo, c, x, y, z, rx = 0, ry = 0, rz = 0) => dark.push(part(geo, c, x, y, z, rx, ry, rz));
+    for (const z of [G.rear, G.front]) {
+      const t = new THREE.TorusGeometry(W - 0.035, 0.035, 8, 22); t.rotateY(Math.PI / 2); dark.push(part(t, 0x141414, 0, W, z));
+      const rim = new THREE.CylinderGeometry(W * 0.68, W * 0.68, 0.03, 16); rim.rotateZ(Math.PI / 2); gold.push(part(rim, 0xffc83a, 0, W, z));
+      const disc = new THREE.CylinderGeometry(W * 0.4, W * 0.4, 0.045, 12); disc.rotateZ(Math.PI / 2); dark.push(part(disc, 0xb8bec4, 0, W, z));
+    }
+    gp(box(0.15, 0.1, 0.32), 0, sy + 0.04, sz + 0.25);                       // Tank
+    gp(box(0.12, 0.06, 0.2), 0, sy + 0.1, sz + 0.24);
+    dp(box(0.13, 0.04, 0.24), 0x1b1b1b, 0, sy + 0.005, sz - 0.03);           // Sitzbank
+    gp(box(0.11, 0.05, 0.22), 0, sy - 0.01, sz - 0.24, 0.25);               // Heck
+    dp(box(0.13, 0.13, 0.2), 0x55595e, 0, W + 0.05, (G.rear + G.front) / 2 + 0.02); // Motor
+    dp(box(0.15, 0.06, 0.12), 0x3a3d40, 0, W + 0.12, (G.rear + G.front) / 2 + 0.04);
+    for (const x of [-0.045, 0.045]) dark.push(tube([x, by - 0.04, bz + 0.02], [x, W, G.front], 0.014, 0xd9dde0));  // Gabel
+    dark.push(tube([0, W + 0.08, G.rear + 0.02], [0, sy - 0.03, sz - 0.12], 0.014, 0x2a2a2a)); // Federbein
+    dark.push(tube([0.06, W + 0.02, (G.rear + G.front) / 2], [0.08, W - 0.02, G.rear - 0.12], 0.02, 0xd9dde0)); // Auspuff
+    dark.push(tube([-0.12, by, bz], [0.12, by, bz], 0.011, 0x2a2a2a));       // Lenker
+    gp(box(0.16, 0.1, 0.06), 0, by - 0.04, bz + 0.07);                       // Verkleidung
+    dp(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 12), 0xfff6d8, 0, by - 0.05, bz + 0.105, Math.PI / 2);
+    gp(box(0.035, 0.02, 0.1), 0, W + 0.18, G.front - 0.02);                  // Kotflügel
+    geoCache.set('goldmoto', { gold: mergeGeometries(gold), dark: mergeGeometries(dark) });
+  }
+  const g = geoCache.get('goldmoto'), root = new THREE.Group();
+  const a = new THREE.Mesh(g.gold, GOLD); a.castShadow = true; root.add(a);
+  const b = new THREE.Mesh(g.dark, BODY); b.castShadow = true; root.add(b);
+  return { root };
 }

@@ -237,6 +237,8 @@ const lerp = (a, b, k) => a + (b - a) * k;
 /** Fahrrad-/Dreirad-Geometrie in Figur-Einheiten (gleiches Koordinatensystem wie das Figurenmodell, +z = vorne).
  *  Sattel, Tretlager (Kurbelmitte), Kurbellänge und Lenker – daraus rechnet die Pose Beine und Arme (2-Gelenk-IK). */
 export const BIKE_GEO = { lean: 0.22, bodyY: -0.02, seat: [0.26, 0.07], crank: [0.12, 0.2], r: 0.065, bar: [0.47, 0.36], wheel: 0.16, rear: -0.1, front: 0.53 };
+// Motorrad: Füße fest auf den Rasten (Kurbel 0), sportlich nach vorne gebeugt
+export const MOTO_GEO = { lean: 0.38, bodyY: -0.02, seat: [0.3, -0.02], crank: [0.16, 0.12], r: 0.0001, bar: [0.47, 0.36], wheel: 0.17, rear: -0.42, front: 0.5 };
 export const TRIKE_GEO = { lean: 0.05, bodyY: -0.02, seat: [0.27, 0.0], crank: [0.14, 0.22], r: 0.05, bar: [0.46, 0.25], wheel: 0.14, rear: -0.15, front: 0.22, small: 0.09 };
 function ik2(ty, tz, l1, l2) { // Ziel relativ zum Gelenk, Glied hängt nach unten; Rückgabe [Winkel nach vorne, Beugung]
   let d = Math.hypot(ty, tz); d = Math.min(Math.max(d, Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3);

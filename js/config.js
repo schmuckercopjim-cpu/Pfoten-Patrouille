@@ -1,5 +1,5 @@
 // Zentrale Konfiguration. Bei jeder Änderung am Spiel VERSION erhöhen (gleich wie in sw.js).
-export const VERSION = '2.9.6';
+export const VERSION = '2.9.7';
 
 export const PHYS = {
   tile: 48,

@@ -201,3 +201,8 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Brücke über die Hundskehle an die echte Stelle der Johannesbrücke (OSM) verlegt: von der Albrechtsbergergasse / Hohenstauffenplatz direkt in die Ortnergasse, nicht mehr an einem Haus. Bogen breiter (schräge Querung), Durchfahrt unten bleibt frei.
 - Fassaden: überall ein 0,9-m-Sockel, Fenster erst darüber; Eingangstüren beginnen am Boden. Geschoße zählen ab dem Gelände an jeder Hauswand – keine Fenster mehr im oder aus dem Boden, auch an Hanglagen.
 
+## 2.9.7 – Goldene Motorräder
+- 7 goldene Motorräder stehen an markanten Plätzen (Rathausplatz, Niedermarkt, Stadtplatz, Aupark, Bahnhof, Happyland, Stiftsplatz) und können benutzt werden: bis 20 m/s (rund 70 km/h) mit der Rennen-Taste, Helm automatisch, Figur in sportlicher Sitzhaltung mit Füßen auf den Rasten, legt sich in die Kurven, eigener Motorsound.
+- Im Verkehr fahren zusätzlich goldene Motorräder mit.
+- Schnelle Fahrten werden in kleinen Schritten berechnet, damit man nicht durch Mauern rutscht. Restliche Stadträder ebenfalls im neuen Modell.
+

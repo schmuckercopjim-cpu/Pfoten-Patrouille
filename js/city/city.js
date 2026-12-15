@@ -11,7 +11,7 @@ import * as PR from './props.js';
 import { heroInstance, heroHeight } from '../heroes3d.js';
 import * as audio from '../audio.js';
 import { HEROES } from '../config.js';
-import { BIKE_GEO, TRIKE_GEO } from '../heroes3d.js';
+import { BIKE_GEO, TRIKE_GEO, MOTO_GEO } from '../heroes3d.js';
 import { installTransit } from './transitsys.js';
 import * as T from './transit.js';
 import { CitySound } from './sound.js';
@@ -30,6 +30,7 @@ const RIDE = {
   trike: { name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0, pose: 'ride', jump: false },
   scooter: { name: 'Scooter', icon: '🛴', v: 9, lift: 0.12, pose: 'scoot', jump: true },
   skate: { name: 'Skateboard', icon: '🛹', v: 8, lift: 0.14, pose: 'skate', jump: true },
+  moto: { name: 'goldenen Motorrad', icon: '🏍️', v: 20, lift: 0, pose: 'ride', jump: false, label: 'Goldenes Motorrad' },
 };
 
 // ------------------------------------------------------------ kleine Textur-Helfer
@@ -1437,12 +1438,24 @@ export class CityMode {
         let obj;
         if (type !== 'bike') obj = make(type);
         else {
-          obj = V.bike(seed++ % 4, false).root;
+          obj = cycle(false); seed++;
           const rack = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.025, 6, 14, Math.PI), rackMat); rack.position.set(x, y, z + 0.2); rack.rotation.y = Math.PI / 2; this.scene.add(rack);
         }
         obj.position.set(x, y + 0.05, z); obj.rotation.y = type === 'bike' ? 0 : rnd() * 6;
         this.scene.add(obj);
         this.rideables.push({ type, obj, free: true });
+      }
+    }
+    // goldene Motorräder an markanten Plätzen
+    for (const id of ['rathausplatz', 'niedermarkt', 'stadtplatz', 'aupark', 'bahnhof', 'happyland', 'stiftsplatz']) {
+      const pl0 = MAP.PLACES.find((p) => p.id === id); if (!pl0) continue;
+      for (let t = 0; t < 80; t++) {
+        const a = rnd() * Math.PI * 2, r = range(3, pl0.r * 0.6), x = pl0.x + Math.cos(a) * r, z = pl0.z + Math.sin(a) * r;
+        if (!this.free(x, z, 1.0) || this.roadAt(x, z, 0)?.t && !['pedestrian', 'footway'].includes(this.roadAt(x, z, 0).t)) continue;
+        const obj = V.goldMoto(MOTO_GEO).root; obj.scale.setScalar(F);
+        obj.position.set(x, height(x, z) + 0.02, z); obj.rotation.y = rnd() * 6; this.scene.add(obj);
+        this.rideables.push({ type: 'moto', obj, free: true });
+        break;
       }
     }
   }
@@ -1468,9 +1481,10 @@ export class CityMode {
     if (!r) return;
     r.free = false; this.riding = r;
     this.hero.setGear?.(true);
-    this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : BIKE_GEO);
+    this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : r.type === 'moto' ? MOTO_GEO : BIKE_GEO);
     audio.play('boing', 0.6);
-    this.say(`Los geht’s mit dem ${RIDE[r.type].name}! ${RIDE[r.type].icon} Helm auf, Schoner an – sicher ist sicher! Nochmal tippen zum Absteigen.`, 3);
+    if (r.type === 'moto') this.say('🏍️ Goldenes Motorrad! Helm auf – und jetzt richtig Gas geben (Rennen-Taste)! Nochmal tippen zum Absteigen.', 3.5);
+    else this.say(`Los geht’s mit dem ${RIDE[r.type].name}! ${RIDE[r.type].icon} Helm auf, Schoner an – sicher ist sicher! Nochmal tippen zum Absteigen.`, 3);
   }
 
   /** Personen und fahrende Fahrzeuge sind fest – man läuft nicht hindurch. Rückgabe: wie tief man „drin“ wäre (0 = frei).
@@ -1660,7 +1674,8 @@ export class CityMode {
     }
     for (let i = 0; i < (this.quality === 'schnell' ? 5 : 9); i++) {
       const motor = i % 3 === 2;
-      const b = V.bike(i, motor);
+      const gold = motor && i % 6 === 2; // jedes zweite Motorrad im Verkehr ist golden
+      const b = V.bike(i, motor, gold);
       this.scene.add(b.root);
       this.vehicles.push(this.newAgent({ mesh: b.root, seat: b.seat, kind: motor ? 'moto' : 'bike', speed: motor ? 10 : range(4, 5.5), len: 1.8, G: this.drive }, 100 + i));
     }
@@ -2041,9 +2056,12 @@ export class CityMode {
       return true;
     };
     this.deepMsg = Math.max(0, (this.deepMsg || 0) - dt);
-    const nx = pl.x + vx * dt, nz = pl.z + vz * dt;
-    if (tryMove(nx, pl.z)) pl.x = nx;
-    if (tryMove(pl.x, nz)) pl.z = nz;
+    const nSub = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.3)); // schnelle Fahrten in kleinen Schritten (nicht durch Mauern)
+    for (let k = 0; k < nSub; k++) {
+      const nx = pl.x + vx * dt / nSub, nz = pl.z + vz * dt / nSub;
+      if (tryMove(nx, pl.z)) pl.x = nx;
+      if (tryMove(pl.x, nz)) pl.z = nz;
+    }
     // Höhe & Springen
     const g = height(pl.x, pl.z);
     const water = MAP.creekDist(pl.x, pl.z) < 2.2 && !this.roadAt(pl.x, pl.z, 0);
@@ -2065,7 +2083,7 @@ export class CityMode {
     h.root.rotation.y = pl.face;
     if (this.riding) {
       const o = this.riding.obj; o.position.set(pl.x, pl.y + 0.01, pl.z); o.rotation.y = pl.face;
-      const bank = this.riding.type === 'bike' ? -Math.max(-0.25, Math.min(0.25, (this.turnRate || 0) * 0.07)) : 0;
+      const bank = this.riding.type === 'bike' || this.riding.type === 'moto' ? -Math.max(-0.25, Math.min(0.25, (this.turnRate || 0) * 0.07)) : 0;
       o.rotation.z = bank; h.root.rotation.z = bank; // Fahrer legt sich mit in die Kurve
       if (o.userData.crank) o.userData.crank.rotation.x = h.phase?.() || 0;
     } else h.root.rotation.z = 0;
