@@ -1863,6 +1863,7 @@ export class CityMode {
       v.rider = person();
       v.rider.root.rotation.y = 0;
       v.seat.add(v.rider.root);
+      { const hips = v.rider.root.getObjectByName('Hips'); v.rider.root.updateMatrixWorld(true); const hp = new THREE.Vector3(); if (hips) { hips.getWorldPosition(hp); v.rider.root.worldToLocal(hp); } v.rider.root.position.set(0, -(hips ? hp.y : 0.86) + 0.07, -(hips ? hp.z : 0)); } // Becken genau auf den Sattel
       if (!v.mesh.userData.helmet) v.mesh.userData.helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: [0x2e86de, 0xe84393, 0x27ae60, 0xf1c40f][(rnd() * 4) | 0], roughness: 0.4 }));
       if (v.mesh.userData.helmet) {
         const head = v.rider.root.getObjectByName('Head');
@@ -1932,7 +1933,7 @@ export class CityMode {
       a.mesh.rotation.x = -Math.atan2(ahead, 4);
       const dist = Math.hypot(q.x - cam.x, q.z - cam.z);
       a.mesh.visible = dist < 600;
-      if (a.rider) { this.shadowNear(a.rider, dist); if (dist < 120) a.rider.pose(dt, 'ride', a.kind === 'moto' ? 0 : a.v / 4.5); }
+      if (a.rider) { this.shadowNear(a.rider, dist); if (dist < 120) a.rider.pose(dt, a.kind === 'moto' ? 'moto' : 'ride', a.kind === 'moto' ? 0 : a.v / 4.5); }
       if (Math.hypot(pl.x - q.x, pl.z - q.z) < (['car', 'bus', 'van'].includes(a.kind) ? 2.2 : 1.2) && pl.bump <= 0 && a.v > 1.5) {
         pl.bump = 1; pl.vy = 5; pl.ground = false;
         pl.pushX = q.tx * 6; pl.pushZ = q.tz * 6;
@@ -2249,7 +2250,15 @@ export class CityMode {
     h.root.position.set(pl.x, pl.y + lift, pl.z);
     h.root.rotation.y = pl.face;
     if (this.riding) {
-      const o = this.riding.obj; o.position.set(pl.x, pl.y + 0.01, pl.z); o.rotation.y = pl.face;
+      const o = this.riding.obj; o.rotation.order = 'YXZ'; h.root.rotation.order = 'YXZ';
+      // Räder liegen auf: Boden unter Vorder- und Hinterrad messen, Fahrzeug darauf setzen und mit der Steigung neigen
+      const F1 = o.scale.x || 1, half = (this.riding.type === 'moto' ? 0.47 : RIDE[this.riding.type].car ? 0.45 : 0.32) * F1;
+      const fx0 = Math.sin(pl.face), fz0 = Math.cos(pl.face);
+      const yF = this.floorAt(pl.x + fx0 * half, pl.z + fz0 * half, pl.y + 0.6), yR = this.floorAt(pl.x - fx0 * half, pl.z - fz0 * half, pl.y + 0.6);
+      const yG = Math.max(pl.y, (yF + yR) / 2, Math.min(yF, yR) + 0.02) + 0.04;
+      const pitch = -Math.atan2(yF - yR, half * 2);
+      o.position.set(pl.x, yG, pl.z); o.rotation.y = pl.face; o.rotation.x = pitch;
+      h.root.position.y = yG; h.root.rotation.x = pitch;
       const bank = this.riding.type === 'plane' ? -Math.max(-0.5, Math.min(0.5, (this.turnRate || 0) * 0.14)) : this.riding.type === 'bike' || this.riding.type === 'moto' ? -Math.max(-0.25, Math.min(0.25, (this.turnRate || 0) * 0.07)) : 0;
       o.rotation.z = bank; h.root.rotation.z = bank; // Fahrer legt sich mit in die Kurve
       if (o.userData.crank) o.userData.crank.rotation.x = h.phase?.() || 0;
@@ -2257,7 +2266,7 @@ export class CityMode {
         const F1 = o.scale.x || 1;
         for (const w of o.userData.wheels) { w.spin.rotation.x += pl.speed * dt / (w.r * F1); if (w.front) w.g.rotation.y = Math.max(-0.45, Math.min(0.45, (this.turnRate || 0) * 0.12)); }
         const off = !this.roadAt(pl.x, pl.z, 0.5), bump = off && pl.speed > 1 ? Math.sin(this.t * 17) * 0.012 * Math.min(1, pl.speed / 8) * (this.riding.type === 'buggy' ? 2 : 1) : 0;
-        o.position.y += bump; h.root.position.y += bump; o.rotation.x = bump * 2;
+        o.position.y += bump; h.root.position.y += bump; o.rotation.x = pitch + bump * 2;
       }
     } else h.root.rotation.z = 0;
     this.heroLight.position.set(pl.x + Math.sin(this.camYaw) * 2, pl.y + 2.2, pl.z + Math.cos(this.camYaw) * 2);

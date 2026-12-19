@@ -242,3 +242,7 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Vor einer Mauer oder Hauswand bis 2,5 m: grüner Knopf = drüberkraxeln (bzw. aufs niedrige Dach). Über dem Knopf erscheint „Kraxeln!“.
 - Höher: der blaue Knopf wird zur 🪜 Leiter (bis 9 m) bzw. zum 🪝 Wurfhaken mit Seil (höher) und zeigt die Höhe an. Die Figur klettert hinauf und steht danach auf dem Dach bzw. hinter der Mauer.
 
+## 2.12.1 – Räder auf dem Boden, natürliche Sitzhaltung
+- Fahrrad, Dreirad, Motorrad, Cabrio und Buggy der Spielfigur: Boden unter Vorder- und Hinterrad wird gemessen, das Fahrzeug liegt darauf auf und neigt sich mit der Steigung – kein Einsinken mehr in Straße oder Gelände.
+- Rad- und Motorradfahrer im Verkehr: Becken sitzt auf dem Sattel, Oberkörper leicht vorgebeugt, Hände Richtung Lenker, Füße treten im Kreis bzw. stehen am Motorrad auf den Rasten.
+

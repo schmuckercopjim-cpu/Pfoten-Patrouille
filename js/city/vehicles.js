@@ -126,7 +126,7 @@ export function bike(seed, motor = false, gold = false) {
       p.push(part(cyl(0.025, 1.0, 6), frame, 0, 0.62, 0, Math.PI / 2 - 0.15));
       p.push(part(cyl(0.025, 0.6, 6), frame, 0, 0.62, -0.25, 0.4));
       p.push(part(cyl(0.025, 0.7, 6), frame, 0, 0.6, 0.45, -0.3));
-      p.push(part(box(0.16, 0.05, 0.26), 0x111111, 0, 0.98, -0.32));
+      p.push(part(box(0.16, 0.05, 0.26), 0x111111, 0, 0.86, -0.32)); p.push(part(cyl(0.02, 0.25, 6), 0x888888, 0, 0.73, -0.3));
       p.push(part(cyl(0.02, 0.55, 6), 0x888888, 0, 1.02, 0.5, 0, 0, Math.PI / 2));
     }
     const lights = [part(box(0.12, 0.1, 0.05), 0xfff6d8, 0, motor ? 0.95 : 0.9, motor ? 0.6 : 0.58), part(box(0.1, 0.08, 0.05), 0xff2a1a, 0, motor ? 0.9 : 0.75, -0.62)];
@@ -136,7 +136,7 @@ export function bike(seed, motor = false, gold = false) {
   const root = new THREE.Group();
   const m = new THREE.Mesh(g.body, gold ? GOLD : BODY); m.castShadow = true; root.add(m);
   root.add(new THREE.Mesh(g.lights, LIGHTS));
-  const seat = new THREE.Group(); seat.position.set(0, motor ? 0.5 : 0.48, motor ? -0.5 : -0.62); root.add(seat);
+  const seat = new THREE.Group(); seat.position.set(0, motor ? 1.0 : 0.88, motor ? -0.22 : -0.34); root.add(seat); // Sattelhöhe: Fahrer sitzt mit dem Becken darauf
   if (motor) { // Helm
     const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: [0xffffff, 0xd02020, 0x111111][seed % 3], roughness: 0.3 }));
     helmet.name = 'helmet';

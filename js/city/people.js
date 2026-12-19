@@ -78,6 +78,7 @@ export function makePerson(seed, season, height = 1.72) {
   // jede Person geht ein bisschen anders: Schrittlänge, Armschwung, Haltung, Tempo
   const style = { stride: 0.42 + rnd() * 0.16, arm: 0.32 + rnd() * 0.26, sway: 0.04 + rnd() * 0.05, bounce: 0.6 + rnd() * 0.6, lean: rnd() * 0.08, cad: 0.9 + rnd() * 0.2 };
   const baseY = model.position.y;
+  const ARM = { fwd: -1 }; // Vorzeichen: Arme nach vorne
   // Wintermütze und Schal
   if (season === 'winter') {
     const head = model.getObjectByName('Head');
@@ -125,12 +126,17 @@ export function makePerson(seed, season, height = 1.72) {
         set(B.la, -sw * style.arm - 0.05, -down + 0.08); set(B.ra, sw * style.arm - 0.05, down - 0.08);
         set(B.lf, -0.25 - Math.max(0, sw) * 0.35, -0.12); set(B.rf, -0.25 - Math.max(0, -sw) * 0.35, 0.12);
         model.position.y = baseY + (Math.abs(cw) - 0.6) * 0.035 * style.bounce;
-      } else if (mode === 'ride' || mode === 'drive') {
-        const pedal = mode === 'ride' ? Math.sin(t) * 0.35 : 0;
-        set(B.lu, -1.35 - pedal); set(B.ru, -1.35 + pedal); // Oberschenkel nach vorne
-        set(B.ll, 1.3 + pedal * 0.6); set(B.rl, 1.3 - pedal * 0.6);   // Unterschenkel nach unten, Knie vorne
-        set(B.la, 0.9, -0.9); set(B.ra, 0.9, 0.9);
-        set(B.lf, 0, -0.2); set(B.rf, 0, 0.2);
+      } else if (mode === 'ride' || mode === 'drive' || mode === 'moto') {
+        // ergonomisch sitzen: Becken auf dem Sattel, Oberkörper leicht vorgebeugt, Hände am Lenker,
+        // beim Rad treten die Füße im Kreis, am Motorrad stehen sie auf den Rasten
+        const moto = mode === 'moto', pedal = mode === 'ride' ? Math.sin(t) : 0, pc = mode === 'ride' ? Math.cos(t) : 0;
+        const th = moto ? -1.25 : -1.05, kn = moto ? 1.75 : 1.15;
+        set(B.lu, th - pedal * 0.32); set(B.ru, th + pedal * 0.32);
+        set(B.ll, kn + pc * 0.35); set(B.rl, kn - pc * 0.35);
+        set(B.lfoot, -0.15); set(B.rfoot, -0.15);
+        set(B.hips, 0, 0, 0); set(B.spine, moto ? 0.42 : 0.28); set(B.chest, moto ? 0.12 : 0.06); set(B.head, -(moto ? 0.45 : 0.3));
+        set(B.la, ARM.fwd * (moto ? 1.15 : 1.05), -down + 0.28); set(B.ra, ARM.fwd * (moto ? 1.15 : 1.05), down - 0.28);
+        set(B.lf, 0, -0.15); set(B.rf, 0, 0.15);
       } else {
         const b = Math.sin(t * 0.3) * 0.04;
         set(B.lu, 0); set(B.ru, 0); set(B.ll, 0); set(B.rl, 0);
