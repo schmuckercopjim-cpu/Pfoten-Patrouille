@@ -238,3 +238,7 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Fuß- und Radwege enden sauber am Fahrbahnrand: die Straße hat beim Zeichnen Vorrang, keine Wegflächen mehr über der Fahrbahn.
 - Mehr Details auf den Fahrbahnen: Kanaldeckel und Regenabläufe.
 
+## 2.12.0 – Klettern
+- Vor einer Mauer oder Hauswand bis 2,5 m: grüner Knopf = drüberkraxeln (bzw. aufs niedrige Dach). Über dem Knopf erscheint „Kraxeln!“.
+- Höher: der blaue Knopf wird zur 🪜 Leiter (bis 9 m) bzw. zum 🪝 Wurfhaken mit Seil (höher) und zeigt die Höhe an. Die Figur klettert hinauf und steht danach auf dem Dach bzw. hinter der Mauer.
+

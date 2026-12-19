@@ -16,6 +16,7 @@ import { installTransit } from './transitsys.js';
 import * as T from './transit.js';
 import { CitySound } from './sound.js';
 import { installFlight, buildPlane } from './flight.js';
+import { installClimb, CLIMB_LOW } from './climb.js';
 
 const { height } = MAP;
 const HERO_H = { bello: 1.15, mieze: 1.0, piep: 0.78 };
@@ -2114,7 +2115,7 @@ export class CityMode {
 
   press(k) {
     const pl = this.player;
-    if (k === 'ride') { if (!this.aboard) this.toggleRide(); return; }
+    if (k === 'ride') { if (this.aboard || this.climb) return; if (!this.riding && !this.nearRideable()) { const w = this.wallAhead(); if (w && w.h > CLIMB_LOW) this.startClimb('tool'); return; } this.toggleRide(); return; }
     if (k === 'transit') { this.pressTransit(); return; }
     if (k === 'jet') {
       if (this.riding?.type !== 'plane') return;
@@ -2126,6 +2127,8 @@ export class CityMode {
     if (this.aboard && (k === 'jump' || k === 'voice')) return;
     if (k === 'jump' && this.riding?.type === 'plane') return; // grüner Knopf = Gas (gedrückt halten)
     if (k === 'jump' && this.riding && !RIDE[this.riding.type].jump) { audio.play('click'); return; }
+    if (k === 'jump' && this.climb) return;
+    if (k === 'jump' && !this.riding && pl.ground) { const w = this.wallAhead(); if (w && w.h <= CLIMB_LOW && this.startClimb('hands')) return; }
     if (k === 'jump' && pl.ground) { pl.vy = this.heroId === 'mieze' ? 7.2 : this.heroId === 'piep' ? 6.2 : 6.6; pl.ground = false; audio.play('jump', 0.7, true); }
     if (k === 'voice') {
       audio.play(HEROES[this.heroId].voice);
@@ -2168,6 +2171,7 @@ export class CityMode {
 
   updatePlayer(dt) {
     if (this.aboard) { this.updateAboard(dt); return; }
+    if (this.climb) { this.updateClimb(dt); this.pickups(); return; }
     const pl = this.player, inp = this.input, k = inp.keys;
     let jx = 0, jy = 0;
     if (inp.stick) { const dx = inp.stick.x - inp.stick.x0, dy = inp.stick.y - inp.stick.y0, l = Math.hypot(dx, dy), m = Math.min(1, l / 60); if (l > 6) { jx = dx / l * m; jy = -dy / l * m; } }
@@ -2478,8 +2482,11 @@ export class CityMode {
     if (this.riding?.type === 'plane') btn('jump', W - 80, H - 90, 46, this.held?.has('jump') ? 'rgba(46,140,50,0.95)' : 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.font = F(20, 900); g.textAlign = 'center'; g.fillText('GAS', x, yy + 2); g.font = F(11, 800); g.fillText(`${Math.round((this.fl?.v || 0) * 3.6)} km/h`, x, yy + 62); });
     else btn('jump', W - 80, H - 90, 46, 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x, yy - 18); g.lineTo(x + 18, yy + 4); g.lineTo(x + 7, yy + 4); g.lineTo(x + 7, yy + 18); g.lineTo(x - 7, yy + 18); g.lineTo(x - 7, yy + 4); g.lineTo(x - 18, yy + 4); g.closePath(); g.fill(); });
     const nr = this.riding || this.nearRideable();
+    const wa = !nr && !this.climb ? (this._waT = (this._waT || 0) - dt, this._waT <= 0 ? (this._waT = 0.15, this._wa = this.wallAhead()) : this._wa) : null;
     if (nr) btn('ride', W - 175, H - 150, 34, 'rgba(45,125,210,0.92)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(this.riding ? '⬇️' : RIDE[nr.type].icon, x, yy + 2); });
+    else if (wa && wa.h > CLIMB_LOW) btn('ride', W - 175, H - 150, 34, 'rgba(45,125,210,0.92)', (x, yy) => { g.font = F(24); g.textAlign = 'center'; g.fillText(wa.h <= 9 ? '🪜' : '🪝', x, yy + 2); g.font = F(11, 800); g.fillStyle = '#fff'; g.fillText(`${wa.h <= 9 ? 'Leiter' : 'Haken'} · ${Math.round(wa.h)} m`, x, yy + 48); });
     else delete this.btn.ride;
+    if (wa && wa.h <= CLIMB_LOW) { g.font = F(12, 800); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText('Kraxeln!', W - 80, H - 150); }
     const bo = this.aboard ? (this.canAlight() ? 'out' : 'ride') : (this.boardable() ? 'in' : null);
     if (bo) btn('transit', W - 80, H - 210, 40, bo === 'ride' ? 'rgba(120,120,120,0.85)' : 'rgba(27,127,58,0.92)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText(bo === 'in' ? (this.boardable().type === 'train' ? '🚆' : '🚌') : '🚏', x, yy + 2); g.font = F(12, 800); g.fillStyle = '#fff'; g.fillText(bo === 'in' ? 'Einsteigen' : bo === 'out' ? 'Aussteigen' : 'Fahrt…', x, yy + 54); });
     else delete this.btn.transit;
@@ -2550,3 +2557,4 @@ function wrap(g, text, maxW) {
 installTransit(CityMode, { samplePath, audio });
 
 installFlight(CityMode);
+installClimb(CityMode);
