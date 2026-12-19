@@ -227,3 +227,9 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Landen auf Gebäuden: auf Dächern aufsetzen, aussteigen und auf dem Dach herumlaufen.
 - Fehler behoben: die Steinfigur an der Johannesbrücke stand versehentlich 255 m hoch in der Kartenmitte (der „riesige Turm mit der Kugel“).
 
+## 2.11.0 – Cabrio & Buggy, Busse, Passanten, Hundskehle
+- Neu: Cabrios und Geländebuggys (eigene Entwürfe) auf den Parkplätzen, Buggys auch auf großen Wiesen. Die Figur steigt ein, sitzt am Lenkrad, Räder drehen und lenken mit. Cabrio auf Straßen schnell, im Gelände langsam; Buggy fährt quer über Wiesen und Parks (holpert dabei).
+- Busse: jede Linie fährt nur noch alle 4 Minuten. Busse überholen Busse, die an einer anderen Haltestelle stehen; Knoten lösen sich schneller; Autos warten nicht mehr auf entgegenkommende Busse. Getestet: 20 Minuten Simulation, kein Bus bleibt in der Hundskehle hängen (Durchfahrt 11–15 s).
+- Passanten: Knie beugen jetzt anatomisch richtig nach vorne; sitzende Radfahrer/Fahrer mit Oberschenkeln nach vorne.
+- Hundskehle: Mauern und Bogen mit Quadersteinen in echtem Maßstab (keine verzerrten Schlieren mehr), Efeu an den Mauern, zusätzliche Wandlaternen.
+

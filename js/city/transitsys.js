@@ -14,12 +14,12 @@ const short = (n) => (n || '').replace(/^Klosterneuburg[- ]/, '').replace(/^Klos
 
 // Linien aus OSM (VOR). Takt im Spiel stark verkürzt (Sekunden statt Minuten), damit man nicht ewig wartet.
 const LINE_CFG = [
-  { ref: '1', kind: 'stadt', head: 150, color: 0x0e7c3a },
-  { ref: '2', kind: 'stadt', head: 150, color: 0x0e7c3a },
-  { ref: '3', kind: 'stadt', head: 150, color: 0x0e7c3a },
-  { ref: '400', kind: 'regio', head: 200, color: 0x1f5fa8 },
-  { ref: '402', kind: 'regio', head: 300, color: 0x1f5fa8 },
-  { ref: '403', kind: 'regio', head: 300, color: 0x1f5fa8 },
+  { ref: '1', kind: 'stadt', head: 240, color: 0x0e7c3a },
+  { ref: '2', kind: 'stadt', head: 240, color: 0x0e7c3a },
+  { ref: '3', kind: 'stadt', head: 240, color: 0x0e7c3a },
+  { ref: '400', kind: 'regio', head: 240, color: 0x1f5fa8 },
+  { ref: '402', kind: 'regio', head: 240, color: 0x1f5fa8 },
+  { ref: '403', kind: 'regio', head: 240, color: 0x1f5fa8 },
 ];
 const STOP_NAME_FIX = { 'Klosterneuburg-Kierling Bahnhof': 'Kierling Bahnhof (Niedermarkt)' };
 export const TRAIN_HEAD = 75; // Sekunden zwischen zwei Zügen (je Richtung abwechselnd)
@@ -118,11 +118,16 @@ export const TransitMixin = {
       b.ghost = Math.max(0, (b.ghost || 0) - dt);
       if (b.ghost <= 0) { // Fahrzeuge: nur wenn kein „Knoten“ (sonst nach 5 s langsam durchfädeln)
         for (const v of this.vehicles) if (v.active && v.mesh.visible) check(v.mesh.position.x, v.mesh.position.z, 16, v.yaw);
-        for (const o of this.buses) if (o !== b) check(o.mesh.position.x, o.mesh.position.z, 18, o.yaw);
+        for (const o of this.buses) {
+          if (o === b) continue;
+          // an einer anderen Haltestelle stehende Busse überholen (Busbucht), an derselben Haltestelle anstellen
+          if (o.dwell > 0 && o.line.stops[o.stopI]?.c !== b.line.stops[b.stopI]?.c) continue;
+          check(o.mesh.position.x, o.mesh.position.z, 18, o.yaw);
+        }
         for (const w of this.walkers) if (w.kind === 'walk' && w.active && w.p.root.visible) check(w.p.root.position.x, w.p.root.position.z, 10);
       }
       for (const sg of this.signals || []) if (sg.state !== 'green') { const dx = sg.x - pos.x, dz = sg.z - pos.z, ah = dx * pos.tx + dz * pos.tz; if (ah > 2 && ah < 28 && Math.abs(-dx * pos.tz + dz * pos.tx) < 6) target = Math.min(target, Math.max(0, (ah - b.len / 2 - 2.5) * 0.9)); }
-      if (b.dwell <= 0 && target < 0.3 && b.ghost <= 0) { b.stuck = (b.stuck || 0) + dt; if (b.stuck > 5) { b.ghost = 4; b.stuck = 0; } } else b.stuck = 0;
+      if (b.dwell <= 0 && target < 0.3 && b.ghost <= 0) { b.stuck = (b.stuck || 0) + dt; if (b.stuck > 3) { b.ghost = 4; b.stuck = 0; } } else b.stuck = 0;
       b.v = lerp(b.v, target, Math.min(1, dt * (target < b.v ? 3 : 0.9)));
       b.s += b.v * dt;
       const q = this.busPos(b);

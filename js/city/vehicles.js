@@ -333,3 +333,59 @@ export function patrolPlane() {
   root.add(flames);
   return { root, prop, beacon, flames };
 }
+
+/** Kinder-Cabrio bzw. Geländebuggy für die Figur (eigene Entwürfe, Figur-Einheiten, +z vorne, Fahrersitz mittig).
+ *  Rückgabe { root, wheels: [{mesh, front}] } – Räder drehen sich beim Fahren, Vorderräder lenken. */
+export function rideCar(type, seed) {
+  const buggy = type === 'buggy';
+  const col = buggy ? [0xff7a1a, 0x2ecc71, 0xf1c40f][seed % 3] : [0xd63031, 0x0984e3, 0xfdcb6e, 0x6c5ce7][seed % 4];
+  const key = `ridecar_${type}_${col}`;
+  if (!geoCache.has(key)) {
+    const p = [], dark = 0x1e1f22, chrome = 0xd5d9dd, seat = 0x2b2b2b;
+    if (!buggy) {
+      // Cabrio: runde Karosserie aus Seitenprofil (offen), Windschutzscheibe, Überrollbügel, Chromleisten
+      const prof = [[-0.62, 0.14], [-0.66, 0.3], [-0.6, 0.38], [-0.3, 0.4], [-0.18, 0.33], [0.22, 0.33], [0.3, 0.4], [0.62, 0.36], [0.72, 0.3], [0.74, 0.16], [0.7, 0.12], [-0.6, 0.12]];
+      const sh = new THREE.Shape(); prof.forEach(([z, y], i) => (i ? sh.lineTo(z, y) : sh.moveTo(z, y)));
+      const body = new THREE.ExtrudeGeometry(sh, { depth: 0.5, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 3, curveSegments: 6 });
+      body.translate(0, 0, -0.25); body.rotateY(-Math.PI / 2);
+      p.push(part(body, col));
+      p.push(part(box(0.5, 0.04, 0.36), seat, 0, 0.3, -0.02));                    // Sitz
+      p.push(part(box(0.5, 0.24, 0.05), seat, 0, 0.42, -0.2));                     // Lehne
+      const ws = box(0.52, 0.18, 0.015); ws.rotateX(-0.45); p.push(part(ws, 0xbfe4f2, 0, 0.47, 0.24));
+      p.push(tube([-0.27, 0.4, 0.22], [-0.27, 0.56, 0.18], 0.012, chrome)); p.push(tube([0.27, 0.4, 0.22], [0.27, 0.56, 0.18], 0.012, chrome));
+      p.push(tube([-0.24, 0.4, -0.32], [-0.2, 0.6, -0.32], 0.018, chrome)); p.push(tube([0.24, 0.4, -0.32], [0.2, 0.6, -0.32], 0.018, chrome)); p.push(tube([-0.2, 0.6, -0.32], [0.2, 0.6, -0.32], 0.018, chrome));
+      p.push(part(box(0.56, 0.05, 0.05), chrome, 0, 0.17, 0.77)); p.push(part(box(0.56, 0.05, 0.05), chrome, 0, 0.17, -0.67));
+      for (const x of [-0.19, 0.19]) { p.push(part(new THREE.SphereGeometry(0.045, 10, 8), 0xfff6d8, x, 0.3, 0.74)); p.push(part(box(0.08, 0.04, 0.02), 0xff2a1a, x, 0.32, -0.68)); }
+      p.push(part(box(0.2, 0.05, 0.02), 0xf2f2f2, 0, 0.2, 0.79));
+    } else {
+      // Buggy: Wanne, Überrollkäfig aus Rohren, offener Motor hinten, große Stollenreifen, Frontbügel
+      p.push(part(box(0.5, 0.1, 1.05), col, 0, 0.28, 0.02));
+      p.push(part(box(0.44, 0.04, 0.34), seat, 0, 0.34, -0.04)); p.push(part(box(0.44, 0.26, 0.05), seat, 0, 0.47, -0.22));
+      const cage = (a, b) => p.push(tube(a, b, 0.016, dark));
+      for (const x of [-0.24, 0.24]) { cage([x, 0.33, -0.28], [x * 0.85, 0.78, -0.24]); cage([x, 0.33, 0.3], [x * 0.85, 0.72, 0.12]); cage([x * 0.85, 0.78, -0.24], [x * 0.85, 0.72, 0.12]); cage([x, 0.33, 0.3], [x * 0.9, 0.3, 0.6]); }
+      cage([-0.2, 0.78, -0.24], [0.2, 0.78, -0.24]); cage([-0.2, 0.72, 0.12], [0.2, 0.72, 0.12]); cage([-0.22, 0.3, 0.6], [0.22, 0.3, 0.6]);
+      p.push(part(box(0.3, 0.16, 0.22), 0x55595e, 0, 0.42, -0.42)); p.push(tube([0.1, 0.45, -0.5], [0.14, 0.58, -0.6], 0.02, chrome));
+      p.push(part(box(0.46, 0.03, 0.26), col, 0, 0.36, 0.45)); for (const x of [-0.14, 0.14]) p.push(part(new THREE.SphereGeometry(0.04, 10, 8), 0xfff6d8, x, 0.34, 0.6));
+      for (const x of [-1, 1]) { p.push(tube([x * 0.24, 0.3, 0.35], [x * 0.33, 0.2, 0.42], 0.014, 0x888888)); p.push(tube([x * 0.24, 0.3, -0.35], [x * 0.33, 0.22, -0.42], 0.014, 0x888888)); }
+    }
+    // Lenkrad
+    const wheel = new THREE.TorusGeometry(0.075, 0.012, 6, 16); wheel.rotateX(-0.9); p.push(part(wheel, dark, 0, buggy ? 0.5 : 0.46, buggy ? 0.2 : 0.17));
+    p.push(tube([0, buggy ? 0.44 : 0.4, buggy ? 0.3 : 0.27], [0, buggy ? 0.5 : 0.46, buggy ? 0.2 : 0.17], 0.01, dark));
+    geoCache.set(key, mergeGeometries(p));
+  }
+  const root = new THREE.Group();
+  const m = new THREE.Mesh(geoCache.get(key), BODY); m.castShadow = true; root.add(m);
+  const R = buggy ? 0.2 : 0.14, W = buggy ? 0.1 : 0.07, wx = buggy ? 0.36 : 0.29, wz = buggy ? [0.42, -0.42] : [0.48, -0.42];
+  const tyreM = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 }), rimM = new THREE.MeshStandardMaterial({ color: buggy ? 0x333333 : 0xd5d9dd, metalness: 0.7, roughness: 0.3 });
+  const wheels = [];
+  for (const z of wz) for (const x of [-wx, wx]) {
+    const g = new THREE.Group(); g.position.set(x, R, z);
+    const spin = new THREE.Group(); g.add(spin);
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(R, R, W, buggy ? 12 : 16), tyreM); t.rotation.z = Math.PI / 2; t.castShadow = true; spin.add(t);
+    const rm = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.55, R * 0.55, W + 0.005, 10), rimM); rm.rotation.z = Math.PI / 2; spin.add(rm);
+    if (buggy) for (let k = 0; k < 10; k++) { const lug = new THREE.Mesh(new THREE.BoxGeometry(W + 0.01, 0.03, 0.04), tyreM); const a = k * Math.PI / 5; lug.position.set(0, Math.cos(a) * R, Math.sin(a) * R); lug.rotation.x = -a; spin.add(lug); }
+    else { const bar = new THREE.Mesh(new THREE.BoxGeometry(W + 0.01, R * 0.9, 0.02), rimM); spin.add(bar); }
+    root.add(g); wheels.push({ g, spin, front: z > 0, r: R });
+  }
+  return { root, wheels };
+}

@@ -11,7 +11,7 @@ import * as PR from './props.js';
 import { heroInstance, heroHeight } from '../heroes3d.js';
 import * as audio from '../audio.js';
 import { HEROES } from '../config.js';
-import { BIKE_GEO, TRIKE_GEO, MOTO_GEO, PLANE_GEO } from '../heroes3d.js';
+import { BIKE_GEO, TRIKE_GEO, MOTO_GEO, PLANE_GEO, CAR_GEO } from '../heroes3d.js';
 import { installTransit } from './transitsys.js';
 import * as T from './transit.js';
 import { CitySound } from './sound.js';
@@ -31,6 +31,8 @@ const RIDE = {
   trike: { name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0, pose: 'ride', jump: false },
   scooter: { name: 'Scooter', icon: '🛴', v: 9, lift: 0.12, pose: 'scoot', jump: true },
   skate: { name: 'Skateboard', icon: '🛹', v: 8, lift: 0.14, pose: 'skate', jump: true },
+  cabrio: { name: 'Cabrio', icon: '🚗', v: 17, lift: 0, pose: 'ride', jump: false, car: true, offroad: 0.5 },
+  buggy: { name: 'Geländebuggy', icon: '🏎️', v: 14, lift: 0, pose: 'ride', jump: false, car: true, offroad: 1.05 },
   plane: { name: 'Polizeiflugzeug', icon: '✈️', v: 14, lift: 0, pose: 'ride', jump: false, fly: true },
   moto: { name: 'goldenen Motorrad', icon: '🏍️', v: 20, lift: 0, pose: 'ride', jump: false, label: 'Goldenes Motorrad' },
 };
@@ -877,12 +879,56 @@ export class CityMode {
     const railMat = new THREE.MeshStandardMaterial({ color: 0x3d4347, metalness: 0.6, roughness: 0.4 });
     if (stone.length) { const m = new THREE.Mesh(mergeGeometries(stone), stoneMat); m.castShadow = true; m.receiveShadow = true; this.scene.add(m); }
     if (rail.length) { const m = new THREE.Mesh(mergeGeometries(rail), railMat); m.castShadow = true; this.scene.add(m); }
-    const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#b9b7b3'; g.fillRect(0, 0, w, h); speckle(g, w, h, 3000, 0.18); }, [1, 1]), roughness: 0.95 });
+    // Quadermauer: graue Steinblöcke mit Fugen, leichte Verwitterung
+    const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#8f8b84'; g.fillRect(0, 0, w, h);
+      for (let y = 0, row = 0; y < h; y += 32, row++) for (let x = row % 2 ? -32 : 0; x < w; x += 64) {
+        const v = 160 + Math.random() * 35; g.fillStyle = `rgb(${v},${v - 3},${v - 9})`; g.fillRect(x + 2, y + 2, 60, 28);
+        g.fillStyle = 'rgba(60,70,40,0.12)'; if (Math.random() < 0.35) g.fillRect(x + 2, y + 18 + Math.random() * 8, 60, 6);
+      }
+      speckle(g, w, h, 2500, 0.12);
+    }, [1, 1]), roughness: 0.95 });
     const brickMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#d8cfc4'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 8) for (let x = (y / 8) % 2 ? -8 : 0; x < w; x += 16) { const v = 120 + Math.random() * 40; g.fillStyle = `rgb(${v + 30},${v * 0.55},${v * 0.42})`; g.fillRect(x + 1, y + 1, 14, 6); } }, [1, 1]), roughness: 0.9 });
     const rubbleMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#6b6153'; g.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { const v = 90 + Math.random() * 60; g.fillStyle = `rgb(${v + 12},${v + 4},${v - 10})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 5 + Math.random() * 9, 4 + Math.random() * 6, Math.random() * 3, 0, 7); g.fill(); } }, [1, 1]), roughness: 1 });
     const scaleUV = (geos, k) => { for (const g of geos) { const uv = g.attributes.uv; if (!uv) continue; g.computeBoundingBox(); const bb = g.boundingBox, sx = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z), sy = bb.max.y - bb.min.y; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx / k, uv.getY(i) * sy / k); } };
     scaleUV(brick, 1.5); scaleUV(rubble, 2.5);
-    for (const [list, mat] of [[plaster, plasterMat], [brick, brickMat], [rubble, rubbleMat]]) if (list.length) { const m = new THREE.Mesh(mergeGeometries(list), mat); m.castShadow = true; m.receiveShadow = true; this.scene.add(m); }
+    // Texturen in echtem Maßstab (statt verzerrt): UV aus Weltkoordinaten je nach Flächenrichtung
+    const worldUV = (geo, sc) => {
+      const P0 = geo.attributes.position, N0 = geo.attributes.normal, uvA = new Float32Array(P0.count * 2);
+      for (let i = 0; i < P0.count; i++) {
+        const x = P0.getX(i), y = P0.getY(i), z = P0.getZ(i), nx = Math.abs(N0.getX(i)), ny = Math.abs(N0.getY(i)), nz = Math.abs(N0.getZ(i));
+        let u, v; if (ny > 0.7) { u = x; v = z; } else if (nx > nz) { u = z; v = y; } else { u = x; v = y; }
+        uvA[i * 2] = u / sc; uvA[i * 2 + 1] = v / sc;
+      }
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvA, 2));
+      return geo;
+    };
+    const aniso = this.renderer.capabilities.getMaxAnisotropy?.() || 1;
+    for (const m0 of [plasterMat, brickMat, rubbleMat]) { m0.map.anisotropy = Math.min(8, aniso); m0.map.needsUpdate = true; } // keine Schlieren bei flachem Blickwinkel
+    for (const [list, mat, sc] of [[plaster, plasterMat, 4], [brick, brickMat, 1.6], [rubble, rubbleMat, 2.2]]) if (list.length) { const m = new THREE.Mesh(worldUV(mergeGeometries(list), sc), mat); m.castShadow = true; m.receiveShadow = true; this.scene.add(m); }
+    // Efeu und Moos an den Hohlweg-Mauern, Wandlaternen
+    { const ivyTex = canvasTex(256, 256, (g2) => { g2.clearRect(0, 0, 256, 256); for (let k = 0; k < 900; k++) { const x = Math.random() * 256, y = Math.pow(Math.random(), 0.7) * 256; g2.fillStyle = `hsl(${95 + Math.random() * 30},${45 + Math.random() * 25}%,${18 + Math.random() * 22}%)`; g2.beginPath(); g2.ellipse(x, y, 4 + Math.random() * 5, 3 + Math.random() * 3, Math.random() * 3, 0, 7); g2.fill(); } });
+      const ivyMat = new THREE.MeshStandardMaterial({ map: ivyTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
+      const lampMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, metalness: 0.5 }), glowMat = new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffd27a, emissiveIntensity: 0.4 });
+      this.hkGlow = glowMat;
+      for (let s0 = 8; s0 < C.arch + C.tail; s0 += 7) {
+        if (Math.abs(s0 - C.arch) < HB.w / 2 + 2) continue;
+        const q = MAP.hkPoint(s0), base = MAP.roadHeight(q.x, q.z, true), depth = MAP.surface(q.x, q.z) - base; if (depth < 2) continue;
+        for (const side of [-1, 1]) {
+          if (Math.random() < 0.55) {
+            const hgt = 1.5 + Math.random() * (depth - 1.5), w = 2 + Math.random() * 3;
+            const pl2 = new THREE.Mesh(new THREE.PlaneGeometry(w, hgt), ivyMat);
+            pl2.position.set(q.x - q.tz * side * (C.half - 0.02), base + depth - hgt / 2 + 0.2, q.z + q.tx * side * (C.half - 0.02));
+            pl2.rotation.y = Math.atan2(q.tx, q.tz) + Math.PI / 2; this.scene.add(pl2);
+          }
+          if (side === 1 && s0 % 14 < 7) {
+            const lx = q.x - q.tz * (C.half - 0.25), lz = q.z + q.tx * (C.half - 0.25), ly = base + 3.2;
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.45), lampMat); arm.position.set(lx, ly, lz); arm.rotation.y = Math.atan2(-q.tz, q.tx); this.scene.add(arm);
+            const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.32, 6), lampMat); cage.position.set(lx + q.tz * 0.25, ly - 0.15, lz - q.tx * 0.25); this.scene.add(cage);
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), glowMat); bulb.position.copy(cage.position); this.scene.add(bulb);
+          }
+        }
+      } }
   }
 
   buildBuildings() {
@@ -1450,6 +1496,23 @@ export class CityMode {
         this.rideables.push({ type, obj, free: true });
       }
     }
+    // Cabrios und Buggys auf Parkplätzen, Buggys zusätzlich auf großen Wiesen
+    { const polyArea = (P) => { let a = 0; for (let i = 0; i < P.length; i++) { const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % P.length]; a += x1 * z2 - x2 * z1; } return Math.abs(a / 2); };
+      const putCar = (type, P, n) => {
+        const xs = P.map((q) => q[0]), zs = P.map((q) => q[1]);
+        for (let t = 0; t < 60; t++) {
+          const x = range(Math.min(...xs), Math.max(...xs)), z = range(Math.min(...zs), Math.max(...zs));
+          if (!B.inPoly(x, z, P) || !this.free(x, z, 1.1 * F) || this.blocked(x, z, 1.0 * F) || this.bumpsInto(x, z) > 0) continue;
+          const c = V.rideCar(type, n); c.root.scale.setScalar(F); c.root.userData.wheels = c.wheels;
+          c.root.position.set(x, height(x, z) + 0.01, z); c.root.rotation.y = rnd() * 6; this.scene.add(c.root);
+          this.rideables.push({ type, obj: c.root, free: true }); return true;
+        }
+        return false;
+      };
+      const lots = this.data.areas.filter((a) => a.k === 'parking').sort((a, b) => polyArea(b.p) - polyArea(a.p)).slice(0, 10);
+      lots.forEach((a, i) => putCar(i % 2 ? 'buggy' : 'cabrio', a.p, i));
+      const meadows = this.data.areas.filter((a) => (a.k === 'park' || a.k === 'pitch') && polyArea(a.p) > 1500).sort((a, b) => polyArea(b.p) - polyArea(a.p)).slice(0, 4);
+      meadows.forEach((a, i) => putCar('buggy', a.p, i + 1)); }
     // Polizeiflugzeug am Niedermarkt
     { const nm = MAP.PLACES.find((p) => p.id === 'niedermarkt');
       for (let t = 0; t < 200; t++) {
@@ -1485,10 +1548,11 @@ export class CityMode {
     const pl = this.player;
     if (this.riding) {
       if (this.riding.type === 'plane' && this.fl && !(this.fl.ground && this.fl.v < 3)) { this.say('✈️ Erst landen und anhalten: Gas loslassen, sanft runter, ausrollen lassen.', 2.2); audio.play('click'); return; }
-      const r = this.riding; this.riding = null; r.free = true; pl.flyH = 0;
+      const r = this.riding; this.riding = null; r.free = true; pl.flyH = 0; const F0 = this.hero.model.scale.x || 1;
       if (r.type === 'plane') { this.setPlaneMode(0, true); r.obj.userData.beaconMat.emissiveIntensity = 0; r.obj.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.hero.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.face); this.camera.up.set(0, 1, 0); this.fl = null; this.jet = false; this._exitY = pl.y; }
       this.hero.setGear?.(false);
       if (r.type === 'plane') { const y0 = this._exitY ?? pl.y; pl.x += Math.cos(pl.face) * 1.6 * (this.hero.model.scale.x || 1); pl.z -= Math.sin(pl.face) * 1.6 * (this.hero.model.scale.x || 1); pl.y = this.floorAt(pl.x, pl.z, y0 + 0.3); pl.vy = 0; } // auch auf Dächern aussteigen
+      else if (RIDE[r.type].car) { r.obj.rotation.z = 0; r.obj.rotation.x = 0; for (const side of [1, -1]) { const nx = pl.x + Math.cos(pl.face) * 1.0 * side * F0, nz = pl.z - Math.sin(pl.face) * 1.0 * side * F0; if (!this.blocked(nx, nz, 0.35)) { pl.x = nx; pl.z = nz; break; } } }
       else { r.obj.position.set(pl.x + Math.cos(pl.face) * 0.8, height(pl.x, pl.z) + 0.02, pl.z - Math.sin(pl.face) * 0.8); r.obj.rotation.z = 0; }
       this.hero.root.rotation.z = 0; this.hero.root.rotation.x = 0;
       this.say(`${RIDE[r.type].name} abgestellt.`, 1.5);
@@ -1499,11 +1563,14 @@ export class CityMode {
     if (!r) return;
     r.free = false; this.riding = r;
     this.hero.setGear?.(true);
-    this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : r.type === 'moto' ? MOTO_GEO : r.type === 'plane' ? PLANE_GEO : BIKE_GEO);
+    this.hero.setRide?.(r.type === 'trike' ? TRIKE_GEO : r.type === 'moto' ? MOTO_GEO : r.type === 'plane' ? PLANE_GEO : RIDE[r.type].car ? CAR_GEO : BIKE_GEO);
+    if (RIDE[r.type].car) this.hero.setGear?.(r.type === 'buggy');
     this.jet = false;
     if (r.type === 'plane') { this.hero.setGear?.(false); this.startFlight(r.obj); }
     audio.play('boing', 0.6);
     if (r.type === 'plane') this.say('✈️ Grüner Knopf halten = Gas. Joystick: hoch/runter = steigen/sinken (Looping!), links/rechts = rollen. Ab Tempo mit Joystick hoch abheben. 🔥 = Düsenjet, 2× schnell = Nachbrenner.', 6);
+    else if (r.type === 'cabrio') this.say('🚗 Cabrio! Auf den Straßen am schnellsten, auf Wiesen geht’s nur langsam. Rennen-Taste = Vollgas. Nochmal tippen zum Aussteigen.', 3.5);
+    else if (r.type === 'buggy') this.say('🏎️ Geländebuggy! Fährt auf Straßen und quer über Wiesen und Parks. Rennen-Taste = Vollgas.', 3.5);
     else if (r.type === 'moto') this.say('🏍️ Goldenes Motorrad! Helm auf – und jetzt richtig Gas geben (Rennen-Taste)! Nochmal tippen zum Absteigen.', 3.5);
     else this.say(`Los geht’s mit dem ${RIDE[r.type].name}! ${RIDE[r.type].icon} Helm auf, Schoner an – sicher ist sicher! Nochmal tippen zum Absteigen.`, 3);
   }
@@ -1800,7 +1867,7 @@ export class CityMode {
       if (this.riding !== a) check(pl.x, pl.z, 16);
       for (const sg of this.signals || []) if (sg.state !== 'green') { const dx = sg.x - pos.x, dz = sg.z - pos.z, ahead = dx * pos.tx + dz * pos.tz; if (ahead > 2 && ahead < 25 && Math.abs(-dx * pos.tz + dz * pos.tx) < 6) target = Math.min(target, Math.max(0, (ahead - a.len / 2 - 2.5) * 0.9)); }
       for (const b of this.vehicles) if (b !== a && b.active && b.mesh.visible) check(b.mesh.position.x, b.mesh.position.z, 14);
-      for (const b of this.buses || []) check(b.mesh.position.x, b.mesh.position.z, 16);
+      for (const b of this.buses || []) { const dx = b.mesh.position.x - pos.x, dz = b.mesh.position.z - pos.z; if (Math.sin(b.yaw) * pos.tx + Math.cos(b.yaw) * pos.tz < -0.3 && dx * pos.tx + dz * pos.tz > 6) continue; check(b.mesh.position.x, b.mesh.position.z, 16); } // Gegenverkehr-Busse nicht als Hindernis
       for (const w of this.walkers) if (w.kind === 'walk' && w.active && w.p.root.visible) check(w.p.root.position.x, w.p.root.position.z, 9);
       if (target < 0.3 && a.v < 0.5) { a.stuck = (a.stuck || 0) + dt; if (a.stuck > 7) { target = 2.5; if (a.stuck > 10) a.stuck = 0; } } else a.stuck = 0; // Knoten lösen
       a.v = lerp(a.v, target, Math.min(1, dt * (target < a.v ? 4 : 1.2)));
@@ -1940,6 +2007,7 @@ export class CityMode {
     for (const m of this.bld.lightMats) m.emissiveIntensity = lampsOn * 1.1;
     V.LIGHTS.emissiveIntensity = 0.2 + lampsOn * 2.2;
     T.GLOW.emissiveIntensity = 0.3 + lampsOn * 2;
+    if (this.hkGlow) this.hkGlow.emissiveIntensity = 0.3 + lampsOn * 2.5;
     if (this.shopWinMat) this.shopWinMat.emissiveIntensity = lampsOn * 0.9;
     this.applyPopulation();
   }
@@ -2066,7 +2134,12 @@ export class CityMode {
     const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw), rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
     let mx = fx * jy + rx * jx, mz = fz * jy + rz * jx; const ml = Math.hypot(mx, mz);
     if (ml > 0) { mx /= ml; mz /= ml; }
-    const rideV = this.riding ? RIDE[this.riding.type].v * (this.riding.type === 'plane' && this.jet ? 2.2 : 1) : 0;
+    let rideV = this.riding ? RIDE[this.riding.type].v * (this.riding.type === 'plane' && this.jet ? 2.2 : 1) : 0;
+    if (this.riding && RIDE[this.riding.type].car) { // Gelände: Cabrio langsam, Buggy flott
+      const off = !this.roadAt(pl.x, pl.z, 0.5); rideV *= off ? RIDE[this.riding.type].offroad : 1;
+      if (off && this.riding.type === 'cabrio' && !this.offMsg) { this.offMsg = true; this.say('Auf der Wiese kommt das Cabrio nur langsam voran – der Buggy kann das besser!', 2.5); }
+      if (!off) this.offMsg = false;
+    }
     const maxV = rideV ? rideV * (run ? 1 : 0.6) : (run ? 6.5 : 2.6) * (pl.inWater ? 0.55 : 1) * (this.heroId === 'piep' ? 1.05 : 1);
     pl.speed = lerp(pl.speed, mag > 0.05 ? maxV * Math.max(0.4, mag) : 0, Math.min(1, dt * (rideV ? 2.5 : 8)));
     if (ml > 0) {
@@ -2130,12 +2203,18 @@ export class CityMode {
       const bank = this.riding.type === 'plane' ? -Math.max(-0.5, Math.min(0.5, (this.turnRate || 0) * 0.14)) : this.riding.type === 'bike' || this.riding.type === 'moto' ? -Math.max(-0.25, Math.min(0.25, (this.turnRate || 0) * 0.07)) : 0;
       o.rotation.z = bank; h.root.rotation.z = bank; // Fahrer legt sich mit in die Kurve
       if (o.userData.crank) o.userData.crank.rotation.x = h.phase?.() || 0;
+      if (o.userData.wheels) {
+        const F1 = o.scale.x || 1;
+        for (const w of o.userData.wheels) { w.spin.rotation.x += pl.speed * dt / (w.r * F1); if (w.front) w.g.rotation.y = Math.max(-0.45, Math.min(0.45, (this.turnRate || 0) * 0.12)); }
+        const off = !this.roadAt(pl.x, pl.z, 0.5), bump = off && pl.speed > 1 ? Math.sin(this.t * 17) * 0.012 * Math.min(1, pl.speed / 8) * (this.riding.type === 'buggy' ? 2 : 1) : 0;
+        o.position.y += bump; h.root.position.y += bump; o.rotation.x = bump * 2;
+      }
     } else h.root.rotation.z = 0;
     this.heroLight.position.set(pl.x + Math.sin(this.camYaw) * 2, pl.y + 2.2, pl.z + Math.cos(this.camYaw) * 2);
     this.heroLight.intensity = (this.night || 0) * 6;
     pl.cheer = Math.max(0, pl.cheer - dt);
     let anim = 'idle', speed = 1;
-    if (this.riding) { const R0 = RIDE[this.riding.type]; anim = pl.ground ? R0.pose : 'jump'; speed = this.riding.type === 'plane' || this.riding.type === 'moto' ? 0 : R0.pose === 'ride' ? pl.speed / R0.v : 1; }
+    if (this.riding) { const R0 = RIDE[this.riding.type]; anim = pl.ground ? R0.pose : 'jump'; speed = this.riding.type === 'plane' || this.riding.type === 'moto' || R0.car ? 0 : R0.pose === 'ride' ? pl.speed / R0.v : 1; }
     else if (pl.bump > 0.5) anim = 'hurt';
     else if (!pl.ground) anim = pl.vy > 0 ? 'jump' : 'fall';
     else if (pl.cheer > 0) anim = 'cheer';

@@ -116,7 +116,7 @@ export function makePerson(seed, season, height = 1.72) {
         const S = style.stride, kneeSwingL = Math.max(0, -cw), kneeSwingR = Math.max(0, cw);
         const absorbL = Math.max(0, Math.sin(t + 0.6)) * Math.max(0, cw) * 0.22, absorbR = Math.max(0, -Math.sin(t + 0.6)) * Math.max(0, -cw) * 0.22;
         set(B.lu, sw * S + 0.06); set(B.ru, -sw * S + 0.06);
-        set(B.ll, -(0.08 + kneeSwingL * 0.95 + absorbL)); set(B.rl, -(0.08 + kneeSwingR * 0.95 + absorbR));
+        set(B.ll, 0.08 + kneeSwingL * 0.95 + absorbL); set(B.rl, 0.08 + kneeSwingR * 0.95 + absorbR); // Knie beugt nach vorne (Unterschenkel nach hinten)
         set(B.lfoot, Math.max(0, -sw) * 0.25 - kneeSwingL * 0.2); set(B.rfoot, Math.max(0, sw) * 0.25 - kneeSwingR * 0.2);
         set(B.hips, 0, sw * style.sway, sw * 0.12);
         set(B.spine, style.lean, -sw * style.sway * 0.6, -sw * 0.14);
@@ -127,8 +127,8 @@ export function makePerson(seed, season, height = 1.72) {
         model.position.y = baseY + (Math.abs(cw) - 0.6) * 0.035 * style.bounce;
       } else if (mode === 'ride' || mode === 'drive') {
         const pedal = mode === 'ride' ? Math.sin(t) * 0.35 : 0;
-        set(B.lu, 1.35 + pedal); set(B.ru, 1.35 - pedal);
-        set(B.ll, -1.3 - pedal * 0.6); set(B.rl, -1.3 + pedal * 0.6);
+        set(B.lu, -1.35 - pedal); set(B.ru, -1.35 + pedal); // Oberschenkel nach vorne
+        set(B.ll, 1.3 + pedal * 0.6); set(B.rl, 1.3 - pedal * 0.6);   // Unterschenkel nach unten, Knie vorne
         set(B.la, 0.9, -0.9); set(B.ra, 0.9, 0.9);
         set(B.lf, 0, -0.2); set(B.rf, 0, 0.2);
       } else {
