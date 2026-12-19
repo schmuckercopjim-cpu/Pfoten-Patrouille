@@ -616,6 +616,33 @@ export class CityMode {
     }
     this.buildBridges();
     this.buildStreetDetails();
+    this.buildRoadDetails();
+  }
+
+  /** Kleine Details auf den Fahrbahnen: Kanaldeckel in der Straßenmitte, Regenabläufe am Fahrbahnrand */
+  buildRoadDetails() {
+    const lid = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#3a3c3f'; g.beginPath(); g.arc(32, 32, 31, 0, 7); g.fill(); g.strokeStyle = '#55585c'; g.lineWidth = 3; for (let r = 8; r < 30; r += 7) { g.beginPath(); g.arc(32, 32, r, 0, 7); g.stroke(); } for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.beginPath(); g.moveTo(32, 32); g.lineTo(32 + Math.cos(a) * 29, 32 + Math.sin(a) * 29); g.stroke(); } });
+    const grate = canvasTex(64, 32, (g, w, h) => { g.fillStyle = '#2b2d30'; g.fillRect(0, 0, w, h); g.fillStyle = '#121314'; for (let x = 4; x < w - 2; x += 6) g.fillRect(x, 4, 3, h - 8); });
+    const lidM = new THREE.MeshStandardMaterial({ map: lid, roughness: 0.6, metalness: 0.4, transparent: true, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    const grM = new THREE.MeshStandardMaterial({ map: grate, roughness: 0.6, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    const lids = [], grates = [];
+    const DRIVE = ['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street'];
+    for (const rd of this.roadList) {
+      if (!DRIVE.includes(rd.t) || rd.bridge || rd.tunnel || !rd.path || rd.name === 'Hundskehle') continue;
+      const P = rd.path;
+      for (let s0 = 12; s0 < P.total - 8; s0 += 28) { const q = P.at(s0); if (MAP.cutDepth(q.x, q.z) > 0.1) continue; lids.push([q.x + q.tz * 0.8, q.z - q.tx * 0.8, Math.atan2(q.tx, q.tz)]); }
+      if (rd.sw === 'no') continue;
+      for (let s0 = 6; s0 < P.total - 4; s0 += 19) for (const side of [-1, 1]) { const q = P.at(s0 + side * 3); if (MAP.cutDepth(q.x, q.z) > 0.1) continue; const off = rd.w / 2 - 0.3; grates.push([q.x - q.tz * side * off, q.z + q.tx * side * off, Math.atan2(q.tx, q.tz)]); }
+    }
+    const inst = (list, geo, m) => {
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(geo, m, list.length), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+      list.forEach(([x, z, yaw], i) => { Q.setFromAxisAngle(up, yaw); im.setMatrixAt(i, M4.compose(Pv.set(x, MAP.roadHeight(x, z) + 0.2, z), Q, S)); });
+      im.receiveShadow = true; this.scene.add(im);
+    };
+    const lg = new THREE.CircleGeometry(0.32, 16); lg.rotateX(-Math.PI / 2);
+    const gg = new THREE.PlaneGeometry(0.5, 0.28); gg.rotateX(-Math.PI / 2);
+    inst(lids, lg, lidM); inst(grates, gg, grM);
   }
 
   /** Echte Querungen von Straßen und Wegen über den Kierlingbach finden (vor dem Bau der Straßen). */
@@ -644,22 +671,41 @@ export class CityMode {
   /** Straßenstücke außerhalb des Hohlwegs Hundskehle: andere Straßen dürfen nicht als „Deckel“ oder
    *  schräge Fläche über bzw. in den Einschnitt ragen (nur die Brücke selbst führt darüber). */
   cutPieces(rd) {
-    if (rd.bridge || rd.name === 'Hundskehle') return [rd.path];
-    const P = rd.p, xs = P.map((q) => q[0]), zs = P.map((q) => q[1]);
-    if (Math.max(...xs) < -225 || Math.min(...xs) > -100 || Math.max(...zs) < 85 || Math.min(...zs) > 210) return [rd.path];
+    if (rd.bridge || rd.deck) return [rd.path];
+    // 1) Straßenverlauf runden (Chaikin-Glättung, Endpunkte bleiben – Kreuzungen schließen weiter an)
+    let P = rd.p;
+    if (P.length > 2) for (let it = 0; it < 2; it++) {
+      const Q = [P[0]];
+      for (let k = 0; k < P.length - 1; k++) {
+        const [ax, az] = P[k], [bx, bz] = P[k + 1], L = Math.hypot(bx - ax, bz - az), f = Math.min(0.25, 3.5 / Math.max(L, 0.01));
+        Q.push([ax + (bx - ax) * f, az + (bz - az) * f], [bx - (bx - ax) * f, bz - (bz - az) * f]);
+      }
+      Q.push(P[P.length - 1]); P = Q;
+    }
+    // 2) Wege, die auf eine Straße führen, enden am Fahrbahnrand (Straße hat Vorrang)
+    const WALK = ['footway', 'path', 'cycleway', 'steps', 'track', 'bridleway', 'pedestrian'];
+    const DRIVE = ['primary', 'secondary', 'tertiary', 'primary_link', 'secondary_link', 'tertiary_link', 'residential', 'unclassified', 'living_street', 'service'];
+    const plaza = ['Rathausplatz', 'Stadtplatz', 'Stiftsplatz', 'Niedermarkt'].includes(rd.name);
+    const isWalk = WALK.includes(rd.t) && !plaza && rd.name !== 'Hundskehle';
+    const underRoad = (x, z) => isWalk && this.roadsAt(x, z).some((o) => o !== rd && DRIVE.includes(o.t) && !o.tunnel && !o.bridge && MAP.distToPolyline(x, z, o.p) < o.w / 2 + 0.35);
+    // 3) andere Straßen nicht als „Deckel“ über den Hohlweg Hundskehle
+    const xs = P.map((q) => q[0]), zs = P.map((q) => q[1]);
+    const nearHK = rd.name !== 'Hundskehle' && !(Math.max(...xs) < -225 || Math.min(...xs) > -100 || Math.max(...zs) < 85 || Math.min(...zs) > 210);
     const margin = MAP.HK_CUT.half + 2.6 + rd.w / 2 + 1.6;
-    const inCut = (x, z) => { const { d, s } = MAP.hkProject(x, z); return d < margin && s > 2 && s < MAP.HK_CUT.arch + MAP.HK_CUT.tail && !MAP.onDeck(x, z); };
+    const inCut = (x, z) => { if (!nearHK) return false; const { d, s: s0 } = MAP.hkProject(x, z); return d < margin && s0 > 2 && s0 < MAP.HK_CUT.arch + MAP.HK_CUT.tail && !MAP.onDeck(x, z); };
+    if (!isWalk && !nearHK) return [samplePath(P)];
+    const drop = (x, z) => inCut(x, z) || underRoad(x, z);
     const pieces = []; let cur = [];
     for (let i = 0; i < P.length - 1; i++) {
-      const [ax, az] = P[i], [bx, bz] = P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+      const [ax, az] = P[i], [bx, bz] = P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
       for (let k = 0; k < n; k++) {
         const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n;
-        if (inCut(x, z)) { if (cur.length > 1) pieces.push(cur); cur = []; } else cur.push([x, z]);
+        if (drop(x, z)) { if (cur.length > 1) pieces.push(cur); cur = []; } else cur.push([x, z]);
       }
     }
-    const L = P[P.length - 1]; if (!inCut(L[0], L[1])) cur.push(L);
+    const L = P[P.length - 1]; if (!drop(L[0], L[1])) cur.push(L);
     if (cur.length > 1) pieces.push(cur);
-    return pieces.filter((q) => q.length > 2).map((q) => samplePath(q));
+    return pieces.filter((q) => q.length > 2 && Math.hypot(q[0][0] - q[q.length - 1][0], q[0][1] - q[q.length - 1][1]) > 0.6).map((q) => samplePath(q));
   }
 
   // ------------------------------------------------------------ Verkehrseinrichtungen & Straßenmöbel aus OpenStreetMap

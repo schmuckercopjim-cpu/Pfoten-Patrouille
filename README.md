@@ -233,3 +233,8 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Passanten: Knie beugen jetzt anatomisch richtig nach vorne; sitzende Radfahrer/Fahrer mit Oberschenkeln nach vorne.
 - Hundskehle: Mauern und Bogen mit Quadersteinen in echtem Maßstab (keine verzerrten Schlieren mehr), Efeu an den Mauern, zusätzliche Wandlaternen.
 
+## 2.11.1 – Rundere Straßen, Straßen vor Wegen
+- Straßenverläufe gerundet (Kurven geglättet statt eckiger Knicke), Kreuzungen schließen weiter an.
+- Fuß- und Radwege enden sauber am Fahrbahnrand: die Straße hat beim Zeichnen Vorrang, keine Wegflächen mehr über der Fahrbahn.
+- Mehr Details auf den Fahrbahnen: Kanaldeckel und Regenabläufe.
+
