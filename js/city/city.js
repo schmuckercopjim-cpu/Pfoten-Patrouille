@@ -2188,7 +2188,7 @@ export class CityMode {
     let rideV = this.riding ? RIDE[this.riding.type].v * (this.riding.type === 'plane' && this.jet ? 2.2 : 1) : 0;
     if (this.riding && RIDE[this.riding.type].car) { // Gelände: Cabrio langsam, Buggy flott
       const off = !this.roadAt(pl.x, pl.z, 0.5); rideV *= off ? RIDE[this.riding.type].offroad : 1;
-      if (off && this.riding.type === 'cabrio' && !this.offMsg) { this.offMsg = true; this.say('Auf der Wiese kommt das Cabrio nur langsam voran – der Buggy kann das besser!', 2.5); }
+      if (off && this.riding.type === 'cabrio' && !this.offMsg) { this.offMsg = true; this.say('Auf der Wiese kommt das Cabrio nur langsam voran – der Buggy kann das besser!', 2.5, 2); }
       if (!off) this.offMsg = false;
     }
     const maxV = rideV ? rideV * (run ? 1 : 0.6) : (run ? 6.5 : 2.6) * (pl.inWater ? 0.55 : 1) * (this.heroId === 'piep' ? 1.05 : 1);
@@ -2396,7 +2396,16 @@ export class CityMode {
     this.od = od; this.W = w; this.H = h;
   }
 
-  say(text, dur = 3) { this.messages.push({ text, t: dur, max: dur }); if (this.messages.length > 3) this.messages.shift(); }
+  /** Hinweis anzeigen – klein am linken Rand. Gleiche Hinweise erscheinen nur begrenzt oft (Standard 3×, mit limit anpassbar). */
+  say(text, dur = 3, limit = 3) {
+    const key = text.replace(/[0-9.,]+/g, '#');
+    this.sayCount = this.sayCount || new Map();
+    const n = this.sayCount.get(key) || 0;
+    if (n >= limit || this.messages.some((m) => m.text === text)) return;
+    this.sayCount.set(key, n + 1);
+    this.messages.push({ text, t: Math.min(dur, 4), max: Math.min(dur, 4) });
+    if (this.messages.length > 2) this.messages.shift();
+  }
 
   buildMinimap() {
     const S = 0.3, X0 = -760, Z0 = -500, W = Math.round(1520 * S), H = Math.round(1020 * S);
@@ -2463,17 +2472,19 @@ export class CityMode {
     pill(mx - 70, y2 - 14, 140, 28); g.fillStyle = '#fff'; g.fillText(`${sIcon} ${SEASON_NAME[this.season]}${this.seasonMode === 'echt' ? '' : ' ✎'}`, mx, y2 + 1);
     this.btn.season = { x: mx, y: y2, r: 22 };
     // Nachrichten
-    let y = 112;
+    // klein am linken Rand unter der Ortsanzeige, nicht mitten im Bild
+    let y = 100;
+    const mw = Math.min(280, W * 0.34);
     for (const msg of this.messages) {
       msg.t -= dt;
       const a = Math.min(1, msg.t / 0.4, (msg.max - msg.t) / 0.25 + 0.2);
-      g.globalAlpha = Math.max(0, a);
-      g.font = F(18, 700); g.textAlign = 'center';
-      const lines = wrap(g, msg.text, Math.min(W - 60, 620));
-      const bh = lines.length * 24 + 16;
-      g.fillStyle = 'rgba(255,255,255,0.93)'; g.beginPath(); g.roundRect(W / 2 - Math.min(W - 40, 660) / 2, y, Math.min(W - 40, 660), bh, 14); g.fill();
-      g.fillStyle = '#16202c'; lines.forEach((l, i) => g.fillText(l, W / 2, y + 20 + i * 24));
-      y += bh + 8;
+      g.globalAlpha = Math.max(0, a) * 0.95;
+      g.font = F(13, 700); g.textAlign = 'left';
+      const lines = wrap(g, msg.text, mw - 20);
+      const bh = lines.length * 17 + 10;
+      g.fillStyle = 'rgba(20,28,40,0.72)'; g.beginPath(); g.roundRect(14, y, mw, bh, 10); g.fill();
+      g.fillStyle = '#ffffff'; lines.forEach((l, i) => g.fillText(l, 24, y + 14 + i * 17));
+      y += bh + 6;
       g.globalAlpha = 1;
     }
     this.messages = this.messages.filter((m2) => m2.t > 0);

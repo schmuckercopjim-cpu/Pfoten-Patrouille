@@ -246,3 +246,7 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Fahrrad, Dreirad, Motorrad, Cabrio und Buggy der Spielfigur: Boden unter Vorder- und Hinterrad wird gemessen, das Fahrzeug liegt darauf auf und neigt sich mit der Steigung – kein Einsinken mehr in Straße oder Gelände.
 - Rad- und Motorradfahrer im Verkehr: Becken sitzt auf dem Sattel, Oberkörper leicht vorgebeugt, Hände Richtung Lenker, Füße treten im Kreis bzw. stehen am Motorrad auf den Rasten.
 
+## 2.12.2 – Dezentere Hinweise
+- Hinweise erscheinen klein links unter der Ortsanzeige statt groß in der Bildmitte, höchstens zwei gleichzeitig, maximal 4 Sekunden.
+- Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
+
