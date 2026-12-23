@@ -251,6 +251,10 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.16.0 – Fahrzeugsteuerung mit Gas
+- Fahrrad, Dreirad, goldenes Motorrad, Cabrio und Buggy: grüner Knopf (GAS) gedrückt halten = Gas geben, Joystick links/rechts = lenken, Joystick zurück = bremsen und danach langsam rückwärts. Loslassen = ausrollen.
+- Tempo in km/h unter dem GAS-Knopf. Tastatur: Leertaste = Gas, A/D = lenken, S = bremsen.
+
 ## Version 2.15.0 – Bahnunterführung Rollfährestraße
 - Vom Niedermarkt Richtung Donau führt die Rollfährestraße jetzt wie in echt unter den Gleisen durch: rund 5 m tiefer Einschnitt mit Betonmauern und Brüstung, Gleisbrücke mit blauen Stahlträgern und Geländer, Leuchten unter der Brücke.
 - Autos, Busse, Figuren und Fahrzeuge fahren unten durch, der Zug bleibt oben auf der Brücke. Gehsteige und Stiegen bleiben angebunden.

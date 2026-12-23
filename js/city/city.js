@@ -30,14 +30,14 @@ const range = (a, b) => a + (b - a) * rnd();
 let sharedRenderer = null, sharedCanvas = null;
 // Fahrbare Dinge: Geschwindigkeit (m/s), Sitzhöhe, Pose der Figur, Springen erlaubt?
 const RIDE = {
-  bike: { name: 'Fahrrad', icon: '🚲', v: 11, lift: 0, pose: 'ride', jump: false },
-  trike: { name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0, pose: 'ride', jump: false },
+  bike: { gas: true, name: 'Fahrrad', icon: '🚲', v: 11, lift: 0, pose: 'ride', jump: false },
+  trike: { gas: true, name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0, pose: 'ride', jump: false },
   scooter: { name: 'Scooter', icon: '🛴', v: 9, lift: 0.12, pose: 'scoot', jump: true },
   skate: { name: 'Skateboard', icon: '🛹', v: 8, lift: 0.14, pose: 'skate', jump: true },
-  cabrio: { name: 'Cabrio', icon: '🚗', v: 17, lift: 0, pose: 'ride', jump: false, car: true, offroad: 0.5 },
-  buggy: { name: 'Geländebuggy', icon: '🏎️', v: 14, lift: 0, pose: 'ride', jump: false, car: true, offroad: 1.05 },
+  cabrio: { gas: true, name: 'Cabrio', icon: '🚗', v: 17, lift: 0, pose: 'ride', jump: false, car: true, offroad: 0.5 },
+  buggy: { gas: true, name: 'Geländebuggy', icon: '🏎️', v: 14, lift: 0, pose: 'ride', jump: false, car: true, offroad: 1.05 },
   plane: { name: 'Polizeiflugzeug', icon: '✈️', v: 14, lift: 0, pose: 'ride', jump: false, fly: true },
-  moto: { name: 'goldenen Motorrad', icon: '🏍️', v: 20, lift: 0, pose: 'ride', jump: false, label: 'Goldenes Motorrad' },
+  moto: { gas: true, name: 'goldenen Motorrad', icon: '🏍️', v: 20, lift: 0, pose: 'ride', jump: false, label: 'Goldenes Motorrad' },
 };
 
 // ------------------------------------------------------------ kleine Textur-Helfer
@@ -2231,7 +2231,7 @@ export class CityMode {
     if (k === 'taxi') { if (this.nearTaxi() || this.taxiMenu) { this.taxiMenu = !this.taxiMenu; audio.play('click'); } return; }
     if (k.startsWith('taxi:')) { this.taxiTo(k.slice(5)); return; }
     if (this.aboard && (k === 'jump' || k === 'voice')) return;
-    if (k === 'jump' && this.riding?.type === 'plane') return; // grüner Knopf = Gas (gedrückt halten)
+    if (k === 'jump' && this.riding && (this.riding.type === 'plane' || RIDE[this.riding.type].gas)) return; // grüner Knopf = Gas (gedrückt halten)
     if (k === 'jump' && this.riding && !RIDE[this.riding.type].jump) { audio.play('click'); return; }
     if (k === 'jump' && this.climb) return;
     if (k === 'jump' && !this.riding && pl.ground) { const w = this.wallAhead(); if (w && w.h <= CLIMB_LOW && this.startClimb('hands')) return; }
@@ -2299,8 +2299,25 @@ export class CityMode {
       if (!off) this.offMsg = false;
     }
     const maxV = rideV ? rideV * (run ? 1 : 0.6) : (run ? 6.5 : 2.6) * (pl.inWater ? 0.55 : 1) * (this.heroId === 'piep' ? 1.05 : 1);
+    const gasRide = this.riding && RIDE[this.riding.type].gas;
+    if (gasRide) { // Fahrzeuge: grüner Knopf = Gas, Joystick links/rechts = lenken, Joystick zurück = bremsen/rückwärts
+      const gas = this.held?.has('jump') || k.has('Space');
+      const brake = jy < -0.45 || k.has('ArrowDown') || k.has('KeyS');
+      const car = RIDE[this.riding.type].car;
+      let target = 0, acc = 1.2;
+      if (gas && !brake) { target = rideV; acc = car ? 0.9 : 1.4; }
+      else if (brake) { target = pl.speed > 0.5 ? 0 : -Math.min(4, rideV * 0.3); acc = pl.speed > 0.5 ? 3.5 : 1.5; }
+      else acc = 0.45; // ausrollen
+      pl.speed = lerp(pl.speed, target, Math.min(1, dt * acc));
+      if (Math.abs(pl.speed) < 0.05 && !gas && !brake) pl.speed = 0;
+      const steer = Math.max(-1, Math.min(1, jx));
+      const grip = Math.min(1, Math.abs(pl.speed) / 3) * (Math.abs(pl.speed) > rideV * 0.7 ? 0.75 : 1); // schnell: etwas weiter lenken
+      const rate = (car ? 1.7 : 2.3) * grip * Math.sign(pl.speed || 1);
+      const turn = -steer * rate * dt; pl.face += turn; this.turnRate = turn / Math.max(0.001, dt);
+      if (!this.gasHint) { this.gasHint = true; this.say('🟢 Grüner Knopf = Gas geben · Joystick links/rechts = lenken · Joystick zurück = bremsen und rückwärts', 4, 2); }
+    } else
     pl.speed = lerp(pl.speed, mag > 0.05 ? maxV * Math.max(0.4, mag) : 0, Math.min(1, dt * (rideV ? 2.5 : 8)));
-    if (ml > 0) {
+    if (ml > 0 && !gasRide) {
       let d = Math.atan2(mx, mz) - pl.face; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       const turn = d * Math.min(1, dt * (rideV ? 5 : 12)); pl.face += turn; this.turnRate = turn / Math.max(0.001, dt);
     }
@@ -2692,7 +2709,7 @@ export class CityMode {
     g.beginPath(); g.arc(kx, ky, 28, 0, 7); g.fill();
     g.globalAlpha = 1;
     const btn = (key, x, yy, r, color, draw) => { this.btn[key] = { x, y: yy, r }; g.fillStyle = color; g.beginPath(); g.arc(x, yy, r, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 3; g.stroke(); draw(x, yy); };
-    if (this.riding?.type === 'plane') btn('jump', W - 80, H - 90, 46, this.held?.has('jump') ? 'rgba(46,140,50,0.95)' : 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.font = F(20, 900); g.textAlign = 'center'; g.fillText('GAS', x, yy + 2); g.font = F(11, 800); g.fillText(`${Math.round((this.fl?.v || 0) * 3.6)} km/h`, x, yy + 62); });
+    if (this.riding?.type === 'plane' || (this.riding && RIDE[this.riding.type].gas)) btn('jump', W - 80, H - 90, 46, this.held?.has('jump') ? 'rgba(46,140,50,0.95)' : 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.font = F(20, 900); g.textAlign = 'center'; g.fillText('GAS', x, yy + 2); g.font = F(11, 800); g.fillText(`${Math.round((this.riding?.type === 'plane' ? (this.fl?.v || 0) : Math.abs(this.player.speed)) * 3.6)} km/h`, x, yy + 62); });
     else btn('jump', W - 80, H - 90, 46, 'rgba(76,175,80,0.9)', (x, yy) => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x, yy - 18); g.lineTo(x + 18, yy + 4); g.lineTo(x + 7, yy + 4); g.lineTo(x + 7, yy + 18); g.lineTo(x - 7, yy + 18); g.lineTo(x - 7, yy + 4); g.lineTo(x - 18, yy + 4); g.closePath(); g.fill(); });
     const nr = this.riding || this.nearRideable();
     const wa = !nr && !this.climb ? (this._waT = (this._waT || 0) - dt, this._waT <= 0 ? (this._waT = 0.15, this._wa = this.wallAhead()) : this._wa) : null;
