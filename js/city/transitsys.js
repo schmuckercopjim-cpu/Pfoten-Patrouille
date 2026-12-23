@@ -610,7 +610,7 @@ export const TransitMixin = {
     for (let u = -30; u <= 30; u += 3) for (let v = 2; v < 50; v += 4) if (inside(u, v, 0.8)) { const [x, z] = toW(u, v); const geo = new THREE.PlaneGeometry(0.3, 2.2); geo.rotateX(Math.PI / 2); geo.rotateY(yawF); geo.translate(x, y0 + FH - 0.05, z); lp.push(geo); }
     if (lp.length) g.add(new THREE.Mesh(mergeGeometries(lp), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })));
     this.shopLight = new THREE.PointLight(0xfff4e0, 0, 30, 1.2); this.shopLight.position.set(cx, y0 + FH - 0.6, cz); g.add(this.shopLight);
-    this.shopLight2 = new THREE.PointLight(0xfff4e0, 0, 30, 1.2); { const [x, z] = toW(0, 3); this.shopLight2.position.set(x, y0 + FH - 0.6, z); } g.add(this.shopLight2);
+    this.shopLight2 = { intensity: 0 }; // ein Licht genügt (jedes Punktlicht kostet auf dem iPad viel)
     this.shopPeople = [toW(-3, 9.3), toW(3.2, 15), toW(9, 6.4), toW(-4.5, 3.9)].filter(([x, z]) => B.inPoly(x, z, P) && !this.blocked(x, z, 0.3));
     this.shopYaw = yawF;
   },

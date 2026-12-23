@@ -86,7 +86,7 @@ function jetModel() {
   const cone = (r, l, color, op) => { const m = new THREE.Mesh(new THREE.ConeGeometry(r, l, 16, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.z = -l / 2; m.userData.l = l; return m; };
   const blueJet = new THREE.Group(); blueJet.add(cone(0.12, 0.7, 0x55aaff, 0.6), cone(0.06, 0.45, 0xffffff, 0.9));
   const bigFire = new THREE.Group(); bigFire.add(cone(0.34, 3.2, 0xff3a00, 0.5), cone(0.24, 2.4, 0xff8a00, 0.6), cone(0.15, 1.6, 0xffe14a, 0.8), cone(0.07, 0.9, 0xffffff, 0.95));
-  const glow = new THREE.PointLight(0xff7a1a, 0, 14, 1.6); glow.position.z = -1.2; bigFire.add(glow);
+  const glow = { intensity: 0 }; // kein echtes Punktlicht: Lichter in der Szene machen das iPad langsam (Feuer leuchtet selbst)
   fire.add(blueJet, bigFire); g.add(fire);
   return { g, blueJet, bigFire, glow };
 }

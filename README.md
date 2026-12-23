@@ -251,6 +251,14 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.18.0 – flüssiger am iPad
+- Automatische Leistungsanpassung: Das Spiel misst die Bildrate und senkt bei Ruckeln stufenweise Auflösung, Schattenqualität und Sichtweite für Details (5 Stufen). Läuft es wieder flüssig, geht es langsam zurück nach oben. iPad/Tablet startet direkt auf einer schonenden Stufe.
+- Punktlichter von 14 auf 6 reduziert (jedes Licht kostet auf dem iPad bei jedem Bildpunkt).
+- Kleine Teile (Schilder, Hausnummern, Poller, Masten) und abgestellte Fahrzeuge werden nur in der Nähe gezeichnet und werfen keine Schatten mehr.
+- Schatten werden auf dem Tablet nur jedes 2.–3. Bild neu berechnet, Bäume werfen dort keine Schatten.
+- Fußgänger: auf dem Tablet weniger, nur in der Nähe sichtbar und animiert.
+- Ergebnis im Test: Zeichenaufrufe pro Bild von ~1600 auf ~450–620, Renderzeit etwa ein Viertel.
+
 ## Version 2.17.0 – Supermarkt erkennbar und leichter zu betreten
 - Eingang auf 4,6 m verbreitert, automatische Glas-Schiebetüren, Fußmatte „EINGANG“, Einkaufswagen aus dem Eingangsbereich verschoben.
 - Front klar als Supermarkt erkennbar: großes rotes SUPERMARKT-Schild mit Einkaufswagen-Symbol (ohne Markenlogo), rotes Band, Angebotsplakate, Obst- und Gemüsekisten vor den Schaufenstern, hellere Scheiben.

@@ -29,6 +29,16 @@ const range = (a, b) => a + (b - a) * rnd();
 
 let sharedRenderer = null, sharedCanvas = null;
 // Fahrbare Dinge: Geschwindigkeit (m/s), Sitzhöhe, Pose der Figur, Springen erlaubt?
+// Leistungsstufen: 0 = schönste Grafik … 4 = am flüssigsten. Wird während des Spiels automatisch angepasst.
+const PERF = [
+  { dpr: 1.5, sm: 2048, shEvery: 1, peopleR: 120, animR: 80, shadowPeople: 45, treeR: 130, rideR: 220, hud: 2 },
+  { dpr: 1.25, sm: 2048, shEvery: 2, peopleR: 85, animR: 60, shadowPeople: 25, treeR: 110, rideR: 160, hud: 2 },
+  { dpr: 1.0, sm: 1024, shEvery: 2, peopleR: 65, animR: 45, shadowPeople: 0, treeR: 90, rideR: 120, hud: 1.5 },
+  { dpr: 0.85, sm: 1024, shEvery: 3, peopleR: 50, animR: 35, shadowPeople: 0, treeR: 70, rideR: 90, hud: 1.5 },
+  { dpr: 0.7, sm: 0, shEvery: 0, peopleR: 38, animR: 26, shadowPeople: 0, treeR: 55, rideR: 70, hud: 1.25 },
+];
+const IS_TABLET = /iPad|iPhone|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 const RIDE = {
   bike: { gas: true, name: 'Fahrrad', icon: '🚲', v: 11, lift: 0, pose: 'ride', jump: false },
   trike: { gas: true, name: 'Dreirad', icon: '🚲', v: 5.5, lift: 0, pose: 'ride', jump: false },
@@ -281,6 +291,7 @@ export class CityMode {
     this.timeMode = sv.timeMode || 'echt';
     this.seasonMode = sv.seasonMode || 'echt';
     this.paused = false;
+    this.perfLevel = this.quality === 'schnell' ? 3 : IS_TABLET ? 2 : 0; this.perfMin = this.perfLevel === 0 ? 0 : 1; this.perf = PERF[this.perfLevel];
     this.messages = [];
     this.t = 0;
     this.setupRenderer();
@@ -354,14 +365,14 @@ export class CityMode {
     this.hemi = new THREE.HemisphereLight(0xdfefff, 0x5a6a48, 1.4); s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
     this.sun.castShadow = true;
-    const sm = this.quality === 'schnell' ? 1024 : 2048;
+    const sm = this.perf.sm || 1024;
     this.sun.shadow.mapSize.set(sm, sm);
     Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 600 });
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     s.add(this.sun, this.sun.target);
     s.fog = new THREE.Fog(0xcfe0ec, 150, 900);
     this.lampLights = [];
-    for (let i = 0; i < 10; i++) { const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6); s.add(l); this.lampLights.push(l); }
+    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6); s.add(l); this.lampLights.push(l); }
 
     this.buildRoads();       // zuerst: Gelände-Farben, Bäume und Schilder brauchen Wege, Flächen und Gebäude
     this.buildAreas();
@@ -381,6 +392,7 @@ export class CityMode {
     this.buildTraffic();
     this.buildSnow();
     this.buildMinimap();
+    this.collectDetails();
   }
 
   addBox(x, z, hw, hd, yaw, top) { this.addCollider({ type: 'box', x, z, hw, hd, c: Math.cos(yaw), s: Math.sin(yaw), r: Math.hypot(hw, hd), top }); }
@@ -1244,7 +1256,7 @@ export class CityMode {
 
   /** Detailstufe der Bäume je Zelle umschalten */
   treeLod() {
-    const cam = this.camera.position, R = this.quality === 'schnell' ? 90 : 130;
+    const cam = this.camera.position, R = this.perf.treeR;
     for (const c of this.treeCells.values()) {
       const d = Math.hypot(Math.max(0, Math.abs(cam.x - c.cx) - 80), Math.max(0, Math.abs(cam.z - c.cz) - 80));
       const detailed = d < R && c.model;
@@ -1287,6 +1299,7 @@ export class CityMode {
       c.model = g; this.propGroup.add(g);
     }
     this.treeLod();
+    this.propShadows();
     // Büsche in Parks und an Plätzen, Blumen in Beeten
     const bushes = [], flowers = [], plants = [];
     for (const a of this.data.areas) {
@@ -1528,7 +1541,7 @@ export class CityMode {
       let d = yaw - a.root.rotation.y; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       a.root.rotation.y += d * Math.min(1, dt * 6);
       const dist = Math.hypot(q.x - cam.x, q.z - cam.z);
-      a.root.visible = dist < 160;
+      a.root.visible = dist < this.perf.peopleR + 20;
       if (dist < 70) {
         this.playA(a, a.mode === 'flee' ? (a.acts.Run ? 'Run' : 'Gallop') : a.mode === 'walk' ? 'Walk' : a.mode === 'greet' ? 'Idle_2' : (a.species === 'cat' ? 'Idle_Eating' : 'Idle'));
         a.mixer.update(dt);
@@ -1878,7 +1891,7 @@ export class CityMode {
     this.drive = this.prepGraph(this.data.drive);
     this.walkG = this.prepGraph(this.data.walk);
     this.vehicles = [];
-    const n = this.quality === 'schnell' ? 14 : 24;
+    const n = this.perfLevel >= 2 ? 14 : 24;
     for (let i = 0; i < n; i++) {
       const kind = i % 6 === 5 ? 'van' : i % 8 === 3 ? 'taxi' : 'car';
       const mesh = V.car(i * 3 + 1, kind);
@@ -1913,7 +1926,7 @@ export class CityMode {
     let seed = 1;
     const winterOk = (k) => season !== 'winter' || ![0, 4].includes(k % P.PEOPLE_FILES.length); // im Winter keine kurzen Hosen/Kleider
     const person = () => { while (!winterOk(seed)) seed++; return P.makePerson(seed++, season); };
-    const count = this.quality === 'schnell' ? 40 : 80;
+    const count = this.perfLevel >= 3 ? 30 : this.perfLevel >= 2 ? 45 : this.quality === 'schnell' ? 40 : 80; // Tablet: weniger Fußgänger
     // Fußgänger bevorzugt in der Altstadt starten
     const town = this.walkG.edges.map((e, i) => i).filter((i) => { const [x, z] = this.walkG.edges[i].p[0]; return Math.hypot(x + 60, z) < 330; });
     for (let i = 0; i < count; i++) {
@@ -2022,8 +2035,9 @@ export class CityMode {
     for (const a of this.walkers) {
       const dist = Math.hypot(a.p.root.position.x - cam.x, a.p.root.position.z - cam.z);
       if (a.kind === 'stand') {
+        a.p.root.visible = a.popVis !== false && dist < this.perf.peopleR;
         this.shadowNear(a.p, dist);
-        if (dist < 90 && a.p.root.visible) {
+        if (dist < this.perf.animR && a.p.root.visible) {
           const dx = pl.x - a.x, dz = pl.z - a.z;
           if (Math.hypot(dx, dz) < 5) a.p.root.rotation.y = lerp(a.p.root.rotation.y, Math.atan2(dx, dz), Math.min(1, dt * 3));
           a.p.pose(dt, 'idle');
@@ -2044,14 +2058,14 @@ export class CityMode {
       let d = look - a.p.root.rotation.y;
       while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       a.p.root.rotation.y += d * Math.min(1, dt * 5);
-      a.p.root.visible = dist < 220;
+      a.p.root.visible = dist < this.perf.peopleR;
       this.shadowNear(a.p, dist);
-      if (dist < 90) a.p.pose(dt, v > 0 ? 'walk' : 'idle', v / 1.35);
+      if (dist < this.perf.animR) a.p.pose(dt, v > 0 ? 'walk' : 'idle', v / 1.35);
     }
   }
 
   shadowNear(person, dist) {
-    const on = dist < 45;
+    const on = dist < this.perf.shadowPeople;
     if (person.shadowOn === on) return;
     person.shadowOn = on;
     person.root.traverse((o) => { if (o.isMesh) o.castShadow = on; });
@@ -2146,7 +2160,7 @@ export class CityMode {
     this.popShare = share;
     this.vehicles.forEach((v, i) => { v.active = i < Math.ceil(this.vehicles.length * share) || (v.kind === 'bus'); });
     this.walkers.filter((w) => w.kind === 'walk').forEach((w, i, arr) => { w.active = i < Math.ceil(arr.length * share); });
-    this.walkers.filter((w) => w.kind === 'stand').forEach((w, i) => { w.p.root.visible = share === 1 || i % 3 === 0; });
+    this.walkers.filter((w) => w.kind === 'stand').forEach((w, i) => { w.popVis = share === 1 || i % 3 === 0; w.p.root.visible = w.popVis; });
   }
 
   // ------------------------------------------------------------ Eingabe
@@ -2273,8 +2287,82 @@ export class CityMode {
       this.autoT = (this.autoT || 0) + dt;
       if (this.autoT > 4) { this.autoT = 0; this.save(); }
     }
+    this.perfTick(dt);
     this.renderer.render(this.scene, this.camera);
     this.drawHud(dt);
+  }
+
+  /** Kleine feste Teile (Schilder, Hausnummern, Poller, Masten …) sammeln: nur in der Nähe zeichnen, keine Schatten */
+  collectDetails() {
+    this.details = [];
+    const v = new THREE.Vector3(), skip = new Set([this.hero?.root, this.ship, this.sky, this.stars, this.snow, this.sunDisc, this.moon, this.propGroup].filter(Boolean));
+    const mov = (o) => o && (o.isObject3D ? o : o.mesh || o.obj || o.o || o.root || o.g || o.p?.root);
+    for (const list of [this.vehicles, this.buses, this.taxis, this.trainCars, this.rideables, this.animals, this.walkers, this.paws]) for (const x of list || []) { const o = mov(x); if (o?.isObject3D) skip.add(o); }
+    const moving = (o) => { for (let q = o; q; q = q.parent) if (skip.has(q)) return true; return false; };
+    this.scene.updateMatrixWorld(true);
+    for (const ch of this.scene.children) {
+      if (skip.has(ch) || ch.isLight || ch === this.hero?.root) continue;
+      ch.traverse((o) => {
+        if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || !o.geometry || moving(o)) return;
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        const bs = o.geometry.boundingSphere, sc = o.matrixWorld.getMaxScaleOnAxis(), r = bs.radius * sc;
+        if (r > 3) return;
+        v.copy(bs.center).applyMatrix4(o.matrixWorld);
+        if (r < 1.2) o.castShadow = false;
+        this.details.push({ o, x: v.x, z: v.z, r });
+      });
+    }
+    // Raster für schnelles Durchgehen
+    this.detailGrid = new Map();
+    for (const d of this.details) { const k = Math.floor(d.x / 50) * 1000 + Math.floor(d.z / 50); if (!this.detailGrid.has(k)) this.detailGrid.set(k, []); this.detailGrid.get(k).push(d); }
+  }
+
+  cullDetails() {
+    if (!this.details) return;
+    const c = this.camera.position, R = this.perf.peopleR + 15;
+    for (const d of this.details) { const dx = d.x - c.x, dz = d.z - c.z; const on = dx * dx + dz * dz < (R + d.r * 12) * (R + d.r * 12); if (d.on !== on) { d.on = on; d.o.visible = on; } }
+  }
+
+  /** Bildrate messen und Grafik automatisch anpassen (iPad: flüssig statt ruckelig) */
+  perfTick(dt) {
+    const r = this.renderer, P = this.perf;
+    // Schatten nur jedes n-te Bild neu berechnen
+    this.shFrame = (this.shFrame || 0) + 1;
+    r.shadowMap.autoUpdate = false;
+    if (P.shEvery && this.shFrame % P.shEvery === 0) r.shadowMap.needsUpdate = true;
+    // weit entfernte Fahrzeuge zum Mitnehmen ausblenden
+    this.rideCullT = (this.rideCullT || 0) - dt;
+    if (this.rideCullT <= 0 && this.rideables) {
+      this.rideCullT = 0.5; const c = this.camera.position, R2 = P.rideR * P.rideR;
+      for (const q of this.rideables) if (q !== this.riding && q.obj) { const dx = q.obj.position.x - c.x, dz = q.obj.position.z - c.z; q.obj.visible = dx * dx + dz * dz < R2; }
+    }
+    this.detT = (this.detT || 0) - dt; if (this.detT <= 0) { this.detT = 0.4; this.cullDetails(); }
+    // Messung (erst nach dem Laden, Pausen und Ladehänger nicht mitzählen)
+    if (this.paused || this.t < 6 || dt >= 0.2) return;
+    const m = this.perfM = this.perfM || { t: 0, n: 0, good: 0, cool: 0 };
+    m.t += dt; m.n++; m.cool = Math.max(0, m.cool - dt);
+    if (m.t < 2) return;
+    const avg = m.t / m.n; m.t = 0; m.n = 0;
+    if (avg > 1 / 36 && this.perfLevel < PERF.length - 1 && m.cool <= 0) { this.setPerf(this.perfLevel + 1); m.cool = 3; m.good = 0; }
+    else if (avg < 1 / 57) { if (++m.good >= 5 && this.perfLevel > this.perfMin && m.cool <= 0) { this.setPerf(this.perfLevel - 1); m.good = 0; m.cool = 12; } }
+    else m.good = 0;
+  }
+
+  setPerf(level) {
+    const old = this.perf; this.perfLevel = level; const P = this.perf = PERF[level];
+    if (P.sm !== old.sm) {
+      if (!P.sm) this.sun.castShadow = false;
+      else { this.sun.castShadow = true; this.sun.shadow.mapSize.set(P.sm, P.sm); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    }
+    this.resize(); this.treeLod();
+    for (const w of this.walkers || []) w.p.shadowOn = undefined; // Schatten der Leute neu setzen
+    this.propShadows();
+  }
+
+  /** Baum- und Busch-Modelle werfen nur bei hoher Stufe Schatten (Schattenbild kostet sonst doppelt) */
+  propShadows() {
+    const on = this.perfLevel < 2;
+    if (this.propGroup && this.propGroup.userData.sh !== on) { this.propGroup.userData.sh = on; this.propGroup.traverse((o) => { if (o.isMesh) o.castShadow = on; }); }
   }
 
   updatePlayer(dt) {
@@ -2551,11 +2639,11 @@ export class CityMode {
   resize() {
     const r = this.overlay.getBoundingClientRect();
     const w = Math.max(1, r.width), h = Math.max(1, r.height);
-    const dpr = this.quality === 'schnell' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.perf.dpr);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    const od = Math.min(window.devicePixelRatio || 1, 2);
+    const od = Math.min(window.devicePixelRatio || 1, this.perf.hud);
     this.overlay.width = Math.round(w * od); this.overlay.height = Math.round(h * od);
     this.od = od; this.W = w; this.H = h;
   }
