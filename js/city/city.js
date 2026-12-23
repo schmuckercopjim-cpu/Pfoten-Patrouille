@@ -449,11 +449,10 @@ export class CityMode {
       const geo = new THREE.PlaneGeometry(W, D, Math.round(W / step), Math.round(D / step));
       geo.rotateX(-Math.PI / 2); geo.translate(cx, 0, cz);
       const p = geo.attributes.position;
-      const R = this.patchRect;
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), z = p.getZ(i);
         let y = height(x, z) - (sink && Math.abs(x) < 760 && z > -500 && z < 540 ? sink : 0);
-        if (!sink && step > 1.5 && x > R[0] && x < R[1] && z > R[2] && z < R[3]) y -= 30; // wird vom feinen Stück darüber ersetzt
+        if (!sink && step > 1.5 && this.patchRects.some((R) => x > R[0] && x < R[1] && z > R[2] && z < R[3])) y -= 30; // wird vom feinen Stück darüber ersetzt
         p.setY(i, y);
       }
       geo.computeVertexNormals();
@@ -463,8 +462,8 @@ export class CityMode {
     const fine = this.quality === 'schnell' ? 8 : 5;
     // feines 1-m-Gelände rund um den Hohlweg Hundskehle (sonst ragt das grobe Raster in den Einschnitt)
     this.patchRect = this.quality === 'schnell' ? [-216, -112, 88, 200] : [-210, -115, 95, 200];
-    const R = this.patchRect;
-    this.terrainGeos = [mk(1600, 1100, fine, 0, 20, 0), mk(6000, 5000, 60, 0, 0, 14), mk(R[1] - R[0], R[3] - R[2], 1, (R[0] + R[1]) / 2, (R[2] + R[3]) / 2, 0)];
+    this.patchRects = [this.patchRect, [-52, 38, -348, -266]]; // + Bahnunterführung Rollfährestraße
+    this.terrainGeos = [mk(1600, 1100, fine, 0, 20, 0), mk(6000, 5000, 60, 0, 0, 14), ...this.patchRects.map((R) => mk(R[1] - R[0], R[3] - R[2], 1, (R[0] + R[1]) / 2, (R[2] + R[3]) / 2, 0))];
     const grass = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); speckle(g, w, h, 4000, 0.22); }, [300, 200]);
     this.terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grass, roughness: 0.95 });
     for (const g of this.terrainGeos) { const m = new THREE.Mesh(g, this.terrainMat); m.receiveShadow = true; this.scene.add(m); }
@@ -568,6 +567,8 @@ export class CityMode {
 
   buildRoads() {
     this.roadList = this.data.roads.slice();
+    // Unterführung Rollfährestraße: OSM-„tunnel“ unter den Gleisen ist ein offener Einschnitt → Straße und Gehweg zeichnen, unten führen
+    for (const rd of this.roadList) if (rd.tunnel && rd.p.every(([x, z]) => MAP.ufProject(x, z).d < 7)) { rd.tunnel = 0; rd.name = 'Rollfährestraße'; }
     this.roadList.push({ id: 'hkb', t: 'pedestrian', w: 6, p: [MAP.HK_BRIDGE.a, MAP.HK_BRIDGE.b], bridge: 1, name: MAP.HK_BRIDGE.name, deck: 1, cobble: 1 });
     this.roadIndex();
     this.findCreekCrossings();
@@ -595,7 +596,7 @@ export class CityMode {
       for (const path of this.cutPieces(rd)) {
       const t = rd.t;
       let yf = yFor(rd);
-      if (!yf && rd.name === 'Hundskehle') yf = (x, z) => MAP.roadHeight(x, z, true) + 0.18;
+      if (!yf && MAP.isLow(rd.name)) yf = (x, z) => MAP.roadHeight(x, z, true) + 0.18;
       if (['Rathausplatz', 'Stadtplatz', 'Stiftsplatz', 'Niedermarkt'].includes(rd.name) && ['residential', 'tertiary', 'service', 'pedestrian'].includes(t)) { geos.walk.push(stripGeometry(path, rd.w + 2, 0.18, (rd.w + 2) / 2, 3, yf)); continue; }
       const sf = rd.sf || '';
       const sett = ['sett', 'pebblestone', 'cobblestone', 'unhewn_cobblestone'].includes(sf), gravel = ['fine_gravel', 'gravel', 'compacted', 'ground', 'dirt', 'clay', 'sand'].includes(sf);
@@ -618,6 +619,7 @@ export class CityMode {
       const m = new THREE.Mesh(mergeGeometries(list), this.roadMats[k]); m.receiveShadow = true; this.scene.add(m);
     }
     this.buildBridges();
+    this.buildUnderpass();
     this.buildStreetDetails();
     this.buildRoadDetails();
   }
@@ -751,7 +753,7 @@ export class CityMode {
       if (f.k !== 'crossing' && f.k !== 'signals') continue;
       const hit = this.roadOfNode(f.id, f.x, f.z);
       if (!hit) continue;
-      const { rd, p } = hit, y = MAP.roadHeight(p.x, p.z, rd.name === 'Hundskehle') + 0.2;
+      const { rd, p } = hit, y = MAP.roadHeight(p.x, p.z, MAP.isLow(rd.name)) + 0.2;
       if (f.k === 'crossing' && f.c !== 'no' && f.c !== 'unmarked') {
         const g = new THREE.PlaneGeometry(rd.w, 3.2); g.rotateX(-Math.PI / 2); g.rotateY(Math.atan2(p.tx, p.tz)); g.translate(p.x, y, p.z); zebras.push(g);
       }
@@ -997,6 +999,63 @@ export class CityMode {
       } }
   }
 
+  /** Bahnunterführung Rollfährestraße: Stützmauern aus Beton, Gleisbrücke mit Geländer, Kollision der Mauern */
+  buildUnderpass() {
+    const U = MAP.UF, D = U.deck;
+    const conc = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#b9b4aa'; g.fillRect(0, 0, w, h); speckle(g, w, h, 5000, 0.18);
+      g.strokeStyle = 'rgba(70,66,60,0.45)'; g.lineWidth = 3; for (let x = 0; x <= w; x += 128) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } // Betonier-Fugen
+      g.fillStyle = 'rgba(60,70,60,0.18)'; for (let i = 0; i < 8; i++) g.fillRect(Math.random() * w, h * 0.75, 6 + Math.random() * 20, h * 0.25); // Wasserspuren unten
+    });
+    const wallMat = new THREE.MeshStandardMaterial({ map: conc, roughness: 0.95 });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.9 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3d5a6c, metalness: 0.6, roughness: 0.45 });
+    const walls = [], caps = [];
+    // Gehwege/Stiegen, die die Mauerlinie queren: dort Lücke lassen
+    const walks = this.roadList.filter((r) => ['footway', 'steps', 'path', 'cycleway'].includes(r.t));
+    const crossing = (x, z) => walks.some((r) => { for (let i = 0; i < r.p.length - 1; i++) { const A = MAP.ufProject(...r.p[i]), Bq = MAP.ufProject(...r.p[i + 1]); const ia = A.d < U.half + 0.3, ib = Bq.d < U.half + 0.3; if (ia !== ib && MAP.distToPolyline(x, z, [r.p[i], r.p[i + 1]]) < 1.8) return true; } return false; });
+    const STEP = 2;
+    for (let s0 = 0; s0 < MAP.UF_TOTAL - STEP; s0 += STEP) {
+      const q = MAP.ufPoint(s0 + STEP / 2);
+      for (const side of [-1, 1]) {
+        const off = U.half + 0.45, x = q.x - q.tz * side * off, z = q.z + q.tx * side * off;
+        const top = MAP.surface(x - q.tz * side * 0.6, z + q.tx * side * 0.6) + 0.9; // Brüstung 90 cm über dem Gehsteig oben
+        const bot = MAP.roadHeight(q.x, q.z, true) - 0.3;
+        if (top - bot < 1.4) continue; // an den Rampenenden keine Mauer nötig
+        if (crossing(x, z)) continue;
+        const hgt = top - bot, yaw = Math.atan2(q.tx, q.tz);
+        const g = new THREE.BoxGeometry(0.5, hgt, STEP + 0.05); g.rotateY(yaw); g.translate(x, bot + hgt / 2, z);
+        // Textur in Weltmaßstab (1 Kachel = 4 m)
+        const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (s0 + uv.getX(i) * STEP) / 4, (bot + uv.getY(i) * hgt) / 4);
+        walls.push(g);
+        const c = new THREE.BoxGeometry(0.62, 0.12, STEP + 0.05); c.rotateY(yaw); c.translate(x, top + 0.06, z); caps.push(c);
+        this.addBox(x, z, 0.3, STEP / 2 + 0.05, yaw, top + 0.1);
+      }
+    }
+    if (walls.length) { const m = new THREE.Mesh(mergeGeometries(walls), wallMat); m.castShadow = m.receiveShadow = true; this.scene.add(m); }
+    if (caps.length) this.scene.add(new THREE.Mesh(mergeGeometries(caps), capMat));
+    // Gleisbrücke: Betonplatte quer über den Einschnitt, seitlich blaue Stahl-Randträger mit Geländer
+    const deckTop = MAP.surface(D.cx, D.cz) - 0.02, span = (U.edge + 1.5) * 2, yawR = Math.atan2(D.rx, D.rz);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(D.hw * 2, 1.0, span), wallMat); slab.rotation.y = yawR; slab.position.set(D.cx, deckTop - 0.5, D.cz); slab.castShadow = slab.receiveShadow = true; this.scene.add(slab);
+    const bars = [];
+    for (const side of [-1, 1]) {
+      const ox = D.rz * side * (D.hw - 0.15), oz = -D.rx * side * (D.hw - 0.15); // quer zu den Gleisen
+      const girder = new THREE.BoxGeometry(0.3, 1.5, span); girder.rotateY(yawR); girder.translate(D.cx + ox, deckTop - 0.35, D.cz + oz); bars.push(girder);
+      const rail = new THREE.BoxGeometry(0.08, 0.08, span); rail.rotateY(yawR); rail.translate(D.cx + ox, deckTop + 1.05, D.cz + oz); bars.push(rail);
+      for (let t = -span / 2; t <= span / 2; t += 1.6) { const post = new THREE.BoxGeometry(0.07, 1.1, 0.07); post.translate(D.cx + ox + D.rx * t, deckTop + 0.55, D.cz + oz + D.rz * t); bars.push(post); }
+      this.addBox(D.cx + ox, D.cz + oz, 0.2, span / 2, yawR, deckTop + 1.1); this.colliders[this.colliders.length - 1].bot = deckTop - 1.2; // Geländer: darunter frei
+    }
+    this.scene.add(new THREE.Mesh(mergeGeometries(bars), steel));
+    // Lampen unter der Brücke (Wandleuchten)
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c8, emissive: 0xffe2a0, emissiveIntensity: 1.2 });
+    const lamps = [];
+    for (const side of [-1, 1]) for (const dt of [-3, 3]) {
+      const q = MAP.ufPoint(U.cross + dt), x = q.x - q.tz * side * (U.half + 0.15), z = q.z + q.tx * side * (U.half + 0.15);
+      const g = new THREE.BoxGeometry(0.15, 0.25, 0.9); g.rotateY(Math.atan2(q.tx, q.tz)); g.translate(x, MAP.roadHeight(q.x, q.z, true) + 3.4, z); lamps.push(g);
+    }
+    this.ufGlow = new THREE.Mesh(mergeGeometries(lamps), lampMat); this.scene.add(this.ufGlow);
+  }
+
   buildBuildings() {
     const res = B.buildBuildings(this.data.buildings, height);
     this.scene.add(res.group);
@@ -1018,6 +1077,7 @@ export class CityMode {
       for (let i = 0; i < b.p.length - 1; i++) {
         const [ax, az] = b.p[i], [bx, bz] = b.p[i + 1], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.3) continue;
+        { let inUF = false; for (let t = 0; t <= 1.001; t += Math.min(1, 1 / Math.ceil(L))) { const x = ax + (bx - ax) * t, z = az + (bz - az) * t; if (MAP.ufProject(x, z).d < MAP.UF.edge + 0.8 && MAP.cutDepth(x, z) > 0.15) { inUF = true; break; } } if (inUF) continue; } // Unterführung hat eigene Mauern
         const ya = height(ax, az), yb = height(bx, bz), y = Math.min(ya, yb);
         const hh = low ? 1.4 : h;
         const g = new THREE.BoxGeometry(L, hh + Math.abs(ya - yb) + 1, th);
@@ -1315,7 +1375,7 @@ export class CityMode {
     const spots = [];
     const ok = (x, z, w = 1.3) => !this.blocked(x, z, w) && !spots.some((p) => Math.hypot(p.x - x, p.z - z) < 2.5);
     for (const rd of this.roadList) {
-      if (!['residential', 'tertiary', 'unclassified', 'living_street'].includes(rd.t) || !rd.path || rd.path.total < 40 || rd.bridge || rd.name === 'Hundskehle') continue;
+      if (!['residential', 'tertiary', 'unclassified', 'living_street'].includes(rd.t) || !rd.path || rd.path.total < 40 || rd.bridge || MAP.isLow(rd.name)) continue;
       const side = (rd.id.charCodeAt(rd.id.length - 1) % 2) ? 1 : -1;
       for (let s0 = 14; s0 < rd.path.total - 14; s0 += 5.6) {
         if (rnd() < 0.35) continue;
@@ -1941,7 +2001,7 @@ export class CityMode {
       a.s += a.v * dt;
       if (a.s >= e.path.total) this.nextEdge(a);
       const q = this.agentPos(a, this.laneOf(a));
-      const hk = a.G.edges[a.edge].name === 'Hundskehle';
+      const hk = MAP.isLow(a.G.edges[a.edge].name);
       const y = MAP.roadHeight(q.x, q.z, hk) + 0.18;
       a.mesh.position.set(q.x, y, q.z);
       let yaw = Math.atan2(q.tx, q.tz), d = yaw - a.yaw;
@@ -1979,7 +2039,7 @@ export class CityMode {
       a.s += v * dt;
       if (a.s >= a.G.edges[a.edge].path.total) this.nextEdge(a);
       const q = this.agentPos(a, this.laneOf(a));
-      a.p.root.position.set(q.x, MAP.roadHeight(q.x, q.z, a.G.edges[a.edge].name === 'Hundskehle') + 0.15, q.z);
+      a.p.root.position.set(q.x, MAP.roadHeight(q.x, q.z, MAP.isLow(a.G.edges[a.edge].name)) + 0.15, q.z);
       const look = a.wait > 0 ? Math.atan2(dpx, dpz) : Math.atan2(q.tx, q.tz);
       let d = look - a.p.root.rotation.y;
       while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
@@ -2274,7 +2334,7 @@ export class CityMode {
     let floor = g;
     { const roof = this.roofAt(pl.x, pl.z, pl.y); if (roof != null) floor = Math.max(floor, roof); } // auf Dächern stehen/gehen
     for (const rd of this.roadsAt(pl.x, pl.z)) {
-      const lvl = rd.bridge ? this.bridgeY(rd, pl.x, pl.z) : MAP.roadHeight(pl.x, pl.z, rd.name === 'Hundskehle') + 0.18;
+      const lvl = rd.bridge ? this.bridgeY(rd, pl.x, pl.z) : MAP.roadHeight(pl.x, pl.z, MAP.isLow(rd.name)) + 0.18;
       if (pl.y > lvl - 1.4 || lvl < g + 0.5) floor = Math.max(floor, lvl);
     }
     if (this.riding?.type === 'plane') { // Fliegen: Höhe über Boden folgt der Geschwindigkeit (abheben/landen)

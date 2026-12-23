@@ -244,7 +244,7 @@ export const FlightMixin = {
     let floor = height(x, z);
     const roof = this.roofAt(x, z, y); if (roof != null) floor = Math.max(floor, roof);
     for (const rd of this.roadsAt(x, z)) {
-      const lvl = rd.bridge ? this.bridgeY(rd, x, z) : MAP.roadHeight(x, z, rd.name === 'Hundskehle') + 0.18;
+      const lvl = rd.bridge ? this.bridgeY(rd, x, z) : MAP.roadHeight(x, z, MAP.isLow(rd.name)) + 0.18;
       if (y > lvl - 1.4 || lvl < floor + 0.5) floor = Math.max(floor, lvl);
     }
     return floor;

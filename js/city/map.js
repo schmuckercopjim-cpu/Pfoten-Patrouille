@@ -115,7 +115,47 @@ const ARCH = hkPoint(HK_CUT.arch);
 // Bogenbrücke über den Hohlweg (schräg, wie in Wirklichkeit; Bogen 13 m tief)
 // Deck folgt der Johannesbrücke: von der Albrechtsbergergasse / Hohenstauffenplatz direkt in die Ortnergasse
 export const HK_BRIDGE = { cx: ARCH.x, cz: ARCH.z, tx: ARCH.tx, tz: ARCH.tz, a: [-157.5, 166.2], b: [-142, 160], w: 13, name: 'Johannesbrücke' };
-export function cutDepth(x, z) {
+// Bahnunterführung Rollfährestraße (Niedermarkt → Donau): die Straße taucht unter den beiden Gleisen der
+// Franz-Josefs-Bahn durch (OSM: tunnel). Gleise bleiben oben auf einer Brückenplatte.
+export const UF = { pts: [[-37.7, -279.6], [-32.7, -293], [-26.6, -300.1], [-16.1, -306.9], [-4.5, -313.8], [21, -329.3], [23.9, -331.2]], depth: 4.9, half: 6.3, edge: 7.1, cross: 43.2, flat: 8, ramp: 24,
+  deck: { cx: -10.1, cz: -310.5, rx: -0.519, rz: -0.855, hw: 5.6 } }; // Gleisrichtung rx/rz, halbe Plattenbreite quer zu den Gleisen
+const UF_LEN = (() => { const L = [0]; for (let i = 1; i < UF.pts.length; i++) L.push(L[i - 1] + Math.hypot(UF.pts[i][0] - UF.pts[i - 1][0], UF.pts[i][1] - UF.pts[i - 1][1])); return L; })();
+/** Abstand zur Achse der Unterführung (mit Vorzeichen: links/rechts) und Position entlang (s) */
+export function ufProject(x, z) {
+  let best = { d: Infinity, s: 0, side: 1 };
+  for (let i = 0; i < UF.pts.length - 1; i++) {
+    const [ax, az] = UF.pts[i], [bx, bz] = UF.pts[i + 1];
+    const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l));
+    const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best.d) best = { d, s: UF_LEN[i] + Math.sqrt(l) * t, side: (dx * (z - az) - dz * (x - ax)) >= 0 ? 1 : -1 };
+  }
+  return best;
+}
+export function ufPoint(s0) {
+  for (let i = 0; i < UF.pts.length - 1; i++) if (s0 <= UF_LEN[i + 1] || i === UF.pts.length - 2) {
+    const [ax, az] = UF.pts[i], [bx, bz] = UF.pts[i + 1], L = UF_LEN[i + 1] - UF_LEN[i], t = (s0 - UF_LEN[i]) / L;
+    return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, tx: (bx - ax) / L, tz: (bz - az) / L };
+  }
+}
+export const UF_TOTAL = UF_LEN[UF_LEN.length - 1];
+function ufDepth(x, z) {
+  if (x < -50 || x > 35 || z < -345 || z > -268) return 0;
+  const { d, s } = ufProject(x, z);
+  if (d > UF.edge) return 0;
+  const along = 1 - smooth(UF.flat, UF.flat + UF.ramp, Math.abs(s - UF.cross));
+  return UF.depth * along * (1 - smooth(UF.half + 0.2, UF.edge, d));
+}
+/** Liegt der Punkt auf der Gleisbrücke über der Unterführung? */
+export function onRailDeck(x, z) {
+  const D = UF.deck, dx = x - D.cx, dz = z - D.cz;
+  return Math.abs(-dx * D.rz + dz * D.rx) < D.hw && Math.abs(dx * D.rx + dz * D.rz) < UF.edge + 1.5;
+}
+/** Straßen, die unten im Einschnitt liegen (Hohlweg Hundskehle, Unterführung Rollfährestraße) */
+export function isLow(name) { return name === 'Hundskehle' || name === 'Rollfährestraße'; }
+
+export function cutDepth(x, z) { return hkDepth(x, z) + ufDepth(x, z); }
+function hkDepth(x, z) {
   if (x < -215 || x > -110 || z < 95 || z > 200) return 0;
   const { d, s } = hkProject(x, z);
   if (d > HK_CUT.half + 2.2) return 0;
@@ -193,7 +233,7 @@ function onCreekBridge(x, z) {
 }
 export function roadHeight(x, z, isHK = false) {
   const c = cutDepth(x, z);
-  let h = surface(x, z) - (c && (isHK || !onDeck(x, z)) ? c : 0);
+  let h = surface(x, z) - (c && (isHK || !(onDeck(x, z) || onRailDeck(x, z))) ? c : 0);
   const dc = creekDist(x, z);
   if (dc < 7 && !onCreekBridge(x, z)) h -= (1 - dc / 7) * 2.3; // Weg am Bach entlang: auf dem Ufer, nicht in der Luft
   return h;
