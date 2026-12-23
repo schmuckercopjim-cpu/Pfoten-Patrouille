@@ -77,6 +77,7 @@ export function setCreek(pts) {
     }
   }
 }
+export function creekPts() { return creek; }
 export function creekDist(x, z) {
   let best = Infinity;
   const gx = Math.floor(x / 20), gz = Math.floor(z / 20);

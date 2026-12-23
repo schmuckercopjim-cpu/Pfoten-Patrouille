@@ -18,6 +18,7 @@ import * as T from './transit.js';
 import { CitySound } from './sound.js';
 import { installFlight, buildPlane } from './flight.js';
 import { installClimb, CLIMB_LOW } from './climb.js';
+import { installMissions } from './missions.js';
 
 const { height } = MAP;
 const HERO_H = { bello: 1.15, mieze: 1.0, piep: 0.78 };
@@ -2097,6 +2098,12 @@ export class CityMode {
     this.onDown = (e) => {
       if (this.paused) return;
       const p = pt(e);
+      if (this.bigMap) {
+        for (const [k, b] of Object.entries(this.btn)) if (k.startsWith('map:') && Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.y - b.y) < b.h / 2) { this.press(k); e.preventDefault(); return; }
+        const d = this.mapDrag = this.mapDrag || { pts: new Map() };
+        d.pts.set(e.pointerId, { x: p.x, y: p.y });
+        cv.setPointerCapture?.(e.pointerId); e.preventDefault(); return;
+      }
       for (const [k, b] of Object.entries(this.btn)) if (b.w ? (Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.y - b.y) < b.h / 2) : Math.hypot(p.x - b.x, p.y - b.y) < b.r) { this.held.add(k); this.heldPtr.set(e.pointerId, k); this.press(k); e.preventDefault(); return; }
       if (p.x < p.w * 0.45 && p.y > p.h * 0.3 && !this.input.stick) this.input.stick = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y };
       else if (!this.input.look) this.input.look = { id: e.pointerId, x: p.x, y: p.y };
@@ -2105,10 +2112,19 @@ export class CityMode {
     };
     this.onMove = (e) => {
       const p = pt(e), st = this.input.stick, lk = this.input.look;
+      if (this.bigMap && this.mapDrag?.pts.has(e.pointerId)) {
+        const d = this.mapDrag, bm = this.bigMap, old = d.pts.get(e.pointerId), k = this.bigMapK || 1;
+        if (d.pts.size >= 2) { // zwei Finger: zoomen
+          const [a, b] = [...d.pts.values()], o = a === old ? b : a, d0 = Math.hypot(old.x - o.x, old.y - o.y), d1 = Math.hypot(p.x - o.x, p.y - o.y);
+          if (d0 > 10) bm.z = Math.max(1, Math.min(6, bm.z * d1 / d0));
+        } else { bm.cx -= (p.x - old.x) / k; bm.cz -= (p.y - old.y) / k; }
+        d.pts.set(e.pointerId, { x: p.x, y: p.y }); return;
+      }
       if (st && st.id === e.pointerId) { st.x = p.x; st.y = p.y; }
       if (lk && lk.id === e.pointerId) { this.camYaw -= (p.x - lk.x) * 0.008; this.camPitch = Math.min(0.9, Math.max(0.08, this.camPitch + (p.y - lk.y) * 0.004)); lk.x = p.x; lk.y = p.y; this.lookT = 2; }
     };
     this.onUp = (e) => {
+      if (this.mapDrag) { this.mapDrag.pts.delete(e.pointerId); if (!this.mapDrag.pts.size) this.mapDrag = null; }
       if (this.heldPtr.has(e.pointerId)) { this.held.delete(this.heldPtr.get(e.pointerId)); this.heldPtr.delete(e.pointerId); }
       if (this.input.stick?.id === e.pointerId) this.input.stick = null;
       if (this.input.look?.id === e.pointerId) this.input.look = null;
@@ -2125,7 +2141,9 @@ export class CityMode {
       if (down && e.code === 'KeyB') this.press('transit');
       if (down && e.code === 'KeyT') this.press('taxi');
       if (down && e.code === 'KeyJ') this.press('jet');
-      if (down && e.code === 'Escape') this.press('pause');
+      if (down && e.code === 'Escape') this.press(this.bigMap ? 'map:close' : 'pause');
+      if (down && this.bigMap && (e.key === '+' || e.key === '=')) this.press('map:in');
+      if (down && this.bigMap && e.key === '-') this.press('map:out');
       if (down) this.input.keys.add(e.code); else this.input.keys.delete(e.code);
     };
     window.addEventListener('keydown', this.onKey);
@@ -2133,8 +2151,15 @@ export class CityMode {
   }
 
   press(k) {
-    if (this.bigMap) { this.bigMap = false; audio.play('click'); return; } // große Karte: jedes Antippen schließt
-    if (k === 'map') { this.bigMap = true; audio.play('click'); return; }
+    if (this.bigMap) { // große Karte: ✖ schließt, + / − zoomen, Ziehen verschiebt
+      const bm = this.bigMap;
+      if (k === 'map:close') { this.bigMap = null; this.mapDrag = null; for (const k2 of Object.keys(this.btn)) delete this.btn[k2]; this.input.stick = null; this.input.look = null; this.held.clear(); }
+      else if (k === 'map:in') bm.z = Math.min(6, bm.z * 1.6);
+      else if (k === 'map:out') bm.z = Math.max(1, bm.z / 1.6);
+      audio.play('click'); return;
+    }
+    if (this.missionPress(k)) return;
+    if (k === 'map') { this.bigMap = { z: 1.6, cx: this.player.x, cz: this.player.z }; audio.play('click'); return; }
     const pl = this.player;
     if (k === 'ride') { if (this.aboard || this.climb) return; if (!this.riding && !this.nearRideable()) { const w = this.wallAhead(); if (w && w.h > CLIMB_LOW) this.startClimb('tool'); return; } this.toggleRide(); return; }
     if (k === 'transit') { this.pressTransit(); return; }
@@ -2183,6 +2208,7 @@ export class CityMode {
       this.updateBoards(dt);
       this.updateShop(dt);
       this.updateFireworks(dt);
+      this.updateMission(dt);
       this.updateWorld(dt);
       this.autoT = (this.autoT || 0) + dt;
       if (this.autoT > 4) { this.autoT = 0; this.save(); }
@@ -2470,32 +2496,47 @@ export class CityMode {
 
   /** Große Übersichtskarte: Orte, Pfotenmarken, Fahrzeuge (Autos, Motorräder, Flugzeug), Supermarkt, Taxis */
   drawBigMap(g, W, H, F) {
-    const m = this.mini, pl = this.player;
-    const k = Math.min((W - 40) / m.c.width, (H - 120) / m.c.height), w = m.c.width * k, h = m.c.height * k, x0 = (W - w) / 2, y0 = 52;
-    g.fillStyle = 'rgba(10,16,26,0.82)'; g.fillRect(0, 0, W, H);
-    g.drawImage(m.c, x0, y0, w, h);
-    g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(x0, y0, w, h);
-    const P = (x, z) => [x0 + m.X(x) * k, y0 + m.Z(z) * k];
-    const icon = (x, z, ch, size = 16) => { const [px, py] = P(x, z); g.font = F(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, px, py); };
-    g.font = F(11, 800);
-    for (const p of MAP.PLACES) { const [px, py] = P(p.x, p.z); const v = this.visited.has(p.id); g.fillStyle = v ? 'rgba(46,160,67,0.9)' : 'rgba(31,95,168,0.9)'; const tw = g.measureText(p.name).width + 14; g.beginPath(); g.roundRect(px - tw / 2, py - 20, tw, 16, 8); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText((v ? '✓ ' : '') + p.name, px, py - 12); }
-    for (const p of this.paws) if (!this.found.has(p.i)) icon(p.x, p.z, '🐾', 14);
+    const bm = this.bigMap, pl = this.player;
+    if (!this.bigMini) this.bigMini = this.buildMinimap(1.0, false); // feinere Karte fürs Zoomen (einmal erzeugt)
+    const m = this.bigMini;
+    const vx0 = 20, vy0 = 50, vw = W - 40, vh = H - 110;
+    const fit = Math.min(vw / m.c.width, vh / m.c.height), k = fit * bm.z; // Bildpunkte pro Kartenpixel
+    this.bigMapK = k * m.S; // Bildpunkte pro Meter (fürs Verschieben)
+    // Ausschnitt begrenzen
+    const halfW = vw / 2 / this.bigMapK, halfH = vh / 2 / this.bigMapK, B0 = MAP.BOUNDS;
+    bm.cx = Math.max(B0.minX + Math.min(halfW, (B0.maxX - B0.minX) / 2), Math.min(B0.maxX - Math.min(halfW, (B0.maxX - B0.minX) / 2), bm.cx));
+    bm.cz = Math.max(B0.minZ + Math.min(halfH, (B0.maxZ - B0.minZ) / 2), Math.min(B0.maxZ - Math.min(halfH, (B0.maxZ - B0.minZ) / 2), bm.cz));
+    const P = (x, z) => [vx0 + vw / 2 + (m.X(x) - m.X(bm.cx)) * k, vy0 + vh / 2 + (m.Z(z) - m.Z(bm.cz)) * k];
+    g.fillStyle = 'rgba(10,16,26,0.9)'; g.fillRect(0, 0, W, H);
+    g.save(); g.beginPath(); g.rect(vx0, vy0, vw, vh); g.clip();
+    const [ox, oy] = P(-760, -500);
+    g.imageSmoothingEnabled = true; g.drawImage(m.c, ox, oy, m.c.width * k, m.c.height * k);
+    const sz = Math.round(12 + Math.min(8, bm.z * 1.5));
+    const icon = (x, z, ch, size = sz) => { const [px, py] = P(x, z); if (px < vx0 - 20 || py < vy0 - 20 || px > vx0 + vw + 20 || py > vy0 + vh + 20) return; g.font = F(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, px, py); };
+    for (const p of this.paws) if (!this.found.has(p.i)) icon(p.x, p.z, '🐾');
     const ICON = { cabrio: '🚗', buggy: '🏎️', moto: '🏍️', plane: '✈️' };
-    for (const r of this.rideables || []) if (ICON[r.type] && (r.free || r === this.riding)) icon(r.obj.position.x, r.obj.position.z, ICON[r.type], r.type === 'plane' ? 20 : 15);
-    if (this.shop) icon(this.shop.cx, this.shop.cz, '🛒', 18);
-    if (this.taxiStand) icon(this.taxiStand.x, this.taxiStand.z, '🚕', 16);
-    const st = this.stationPlatform; if (st) icon(st.x, st.z, '🚆', 16);
+    for (const r of this.rideables || []) if (ICON[r.type] && (r.free || r === this.riding)) icon(r.obj.position.x, r.obj.position.z, ICON[r.type], r.type === 'plane' ? sz + 6 : sz);
+    if (this.shop) icon(this.shop.cx, this.shop.cz, '🛒', sz + 4);
+    if (this.taxiStand) icon(this.taxiStand.x, this.taxiStand.z, '🚕', sz + 2);
+    const st = this.stationPlatform; if (st) icon(st.x, st.z, '🚆', sz + 2);
+    if (this.ms) for (const it of this.ms.items) if (it.alive) icon(it.x, it.z, '🎯', sz);
     const [px, py] = P(pl.x, pl.z);
-    g.save(); g.translate(px, py); g.rotate(-pl.face + Math.PI); g.fillStyle = '#e84538'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke(); g.restore();
-    g.fillStyle = '#fff'; g.font = F(18, 900); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🗺️ Stadtplan Klosterneuburg', W / 2, 28);
-    g.font = F(13, 700); g.fillText('🐾 Pfotenmarke   🚗 Cabrio   🏎️ Buggy   🏍️ Goldenes Motorrad   ✈️ Flugzeug   🛒 Supermarkt   🚕 Taxi   🚆 Bahnhof   ▲ du', W / 2, y0 + h + 22);
-    g.font = F(12, 600); g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText('Antippen zum Schließen', W / 2, y0 + h + 44);
+    g.save(); g.translate(px, py); g.rotate(-pl.face + Math.PI); g.fillStyle = '#e84538'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -12); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.stroke(); g.restore();
+    g.restore();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(vx0, vy0, vw, vh);
+    g.fillStyle = '#fff'; g.font = F(18, 900); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🗺️ Stadtplan', W / 2, 26);
+    g.font = F(12, 700); g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.fillText('🐾 Pfotenmarke  🚗 Cabrio  🏎️ Buggy  🏍️ Motorrad  ✈️ Flugzeug  🛒 Supermarkt  🚕 Taxi  🚆 Bahnhof  ▲ du', W / 2, H - 42);
+    g.fillText('Ziehen = verschieben · zwei Finger oder + / − = zoomen', W / 2, H - 22);
     for (const key of Object.keys(this.btn)) delete this.btn[key];
-    this.btn.closeMap = { x: W / 2, y: H / 2, w: W, h: H, r: 0 };
+    const b = (key, x, y, w, txt, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(x - w / 2, y - 22, w, 44, 14); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#fff'; g.font = F(24, 900); g.fillText(txt, x, y + 1); this.btn[key] = { x, y, w: w + 10, h: 54, r: 27 }; };
+    b('map:close', W - 52, 26 + 0, 60, '✖', 'rgba(232,69,56,0.95)');
+    b('map:in', W - 52, vy0 + 50, 52, '+', 'rgba(31,95,168,0.95)');
+    b('map:out', W - 52, vy0 + 106, 52, '−', 'rgba(31,95,168,0.95)');
   }
 
-  buildMinimap() {
-    const S = 0.3, X0 = -760, Z0 = -500, W = Math.round(1520 * S), H = Math.round(1020 * S);
+  buildMinimap(S = 0.3, keep = true) {
+    const X0 = -760, Z0 = -500, W = Math.round(1520 * S), H = Math.round(1020 * S);
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
     const X = (x) => (x - X0) * S, Z = (z) => (z - Z0) * S;
@@ -2512,7 +2553,9 @@ export class CityMode {
       g.beginPath(); rd.p.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke();
     }
     for (const b of this.data.buildings) poly(b.p, b.k === 'monastery' || (b.name || '').includes('Stift') ? '#d9a35b' : 'rgba(150,110,85,0.85)');
-    this.mini = { c, X, Z, S };
+    const out = { c, X, Z, S };
+    if (keep) this.mini = out;
+    return out;
   }
 
   drawHud(dt) {
@@ -2541,6 +2584,7 @@ export class CityMode {
     const zoom = 1.4;
     g.translate(mx, my); g.scale(zoom, zoom);
     g.drawImage(m.c, -m.X(pl.x), -m.Z(pl.z));
+    this.drawMissionMini(g, m, pl);
     for (const p of this.paws) if (!this.found.has(p.i)) { const dx = (p.x - pl.x) * m.S, dz = (p.z - pl.z) * m.S; g.fillStyle = '#ffcf3a'; g.strokeStyle = '#7a5a00'; g.lineWidth = 1; g.beginPath(); g.arc(dx, dz, 3, 0, 7); g.fill(); g.stroke(); }
     g.restore();
     g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 3; g.beginPath(); g.arc(mx, my, R, 0, 7); g.stroke();
@@ -2560,7 +2604,7 @@ export class CityMode {
     pill(mx - 70, y2 - 14, 140, 28); g.fillStyle = '#fff'; g.fillText(`${sIcon} ${SEASON_NAME[this.season]}${this.seasonMode === 'echt' ? '' : ' ✎'}`, mx, y2 + 1);
     this.btn.season = { x: mx, y: y2, r: 22 };
     // Nachrichten
-    if (this.bigMap) this.drawBigMap(g, W, H, F);
+
     // klein am linken Rand unter der Ortsanzeige, nicht mitten im Bild
     let y = 100;
     const mw = Math.min(280, W * 0.34);
@@ -2626,6 +2670,8 @@ export class CityMode {
     }
     if (this.fade > 0) { this.fade -= dt; const a = Math.min(1, 1 - Math.abs(this.fade - 0.7) / 0.7 + 0.3); if (this.fadeAction && this.fade < 0.7) { const f = this.fadeAction; this.fadeAction = null; f(); } g.fillStyle = `rgba(0,0,0,${Math.max(0, Math.min(1, a))})`; g.fillRect(0, 0, W, H); }
     btn('voice', W - 175, H - 60, 34, 'rgba(255,152,0,0.9)', (x, yy) => { g.font = F(26); g.textAlign = 'center'; g.fillText('🐾', x, yy + 2); });
+    this.drawMissions(g, W, H, F);
+    if (this.bigMap) this.drawBigMap(g, W, H, F);
     if (!this.hintShown && this.t < 9) { g.font = F(14, 700); g.fillStyle = 'rgba(255,255,255,0.85)'; g.textAlign = 'left'; g.fillText('Links ziehen = laufen · rechts wischen = umschauen', 20, H - 200); }
   }
 
@@ -2667,3 +2713,4 @@ installTransit(CityMode, { samplePath, audio });
 
 installFlight(CityMode);
 installClimb(CityMode);
+installMissions(CityMode);
