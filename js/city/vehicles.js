@@ -59,17 +59,17 @@ export function car(seed, kind = 'car') {
   const key = `${kind}_${model}_${color}`;
   if (!geoCache.has(key)) {
     const M = MODELS[model], L = M.L, W = M.W, r = M.r;
-    const glass = 0x1d2731, tyre = 0x161616, rim = 0xc3c8cc, dark = 0x222222, chrome = 0xd8dde0, plate = 0xf2f2f2;
+    const glass = 0x23384a, tyre = 0x161616, rim = 0xc3c8cc, dark = 0x222222, chrome = 0xd8dde0, plate = 0xf2f2f2;
     const p = [], lights = [];
     const body = profileGeo(M.body, W, M.wheels, r); body.translate(0, 0, -L / 2);
     p.push(part(body, color));
     const gl = profileGeo(M.glass, W + 0.03, null, 0, 0.0); gl.translate(0, 0, -L / 2);
     p.push(part(gl, glass));
     // Front- und Heckscheibe als dünne Platten entlang der Schrägen
-    const slope = (a, b, off) => { const du = b[0] - a[0], dh = b[1] - a[1], len = Math.hypot(du, dh); const g = box(W * 0.88, len, 0.03); g.rotateX(Math.atan2(du, dh)); g.translate(0, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2 - L / 2 + off); return g; };
+    const slope = (a, b, off) => { const du = b[0] - a[0], dh = b[1] - a[1], len = Math.hypot(du, dh); const nu = -dh / len, nh = du / len, sg = off > 0 ? 1 : -1; const g = box(W * 0.86, len * 0.94, 0.03); g.rotateX(Math.atan2(du, dh)); g.translate(0, (a[1] + b[1]) / 2 + nh * 0.085 * sg, (a[0] + b[0]) / 2 - L / 2 + nu * 0.085 * sg); return g; }; // Scheibe knapp außerhalb der gerundeten Karosserie
     const G = M.glass;
-    p.push(part(slope(G[2], G[3], 0.05), glass));
-    if (model !== 'van') p.push(part(slope(G[0], G[1], -0.05), glass));
+    p.push(part(slope(G[2], G[3], 1), glass));
+    if (model !== 'van') p.push(part(slope(G[0], G[1], 1), glass));
     // Kühlergrill, Stoßfänger, Kennzeichen, Spiegel, Türfugen, Griffe
     const front = L / 2, yb = M.body[0][1];
     p.push(part(box(W * 0.5, 0.16, 0.04), dark, 0, yb + 0.38, front + 0.03));

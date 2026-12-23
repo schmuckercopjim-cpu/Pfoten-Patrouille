@@ -250,3 +250,9 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Hinweise erscheinen klein links unter der Ortsanzeige statt groß in der Bildmitte, höchstens zwei gleichzeitig, maximal 4 Sekunden.
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
+
+## Version 2.13.0
+- Autos haben jetzt sichtbare Windschutz-, Heck- und Seitenscheiben.
+- Minikarte antippen öffnet den großen Stadtplan: Orte, fehlende Pfotenmarken, freie Cabrios, Buggys, goldene Motorräder, das Flugzeug, der Supermarkt, Taxistand und Bahnhof.
+- Belohnung: Wer alle Pfotenmarken und Orte gefunden hat, bekommt ein Feuerwerk über dem Rathausplatz und die goldene Meister-Jacke unter „Figuren anpassen“.
+- Laternen und Ampelmasten stehen an Kreuzungen nicht mehr auf der Fahrbahn.

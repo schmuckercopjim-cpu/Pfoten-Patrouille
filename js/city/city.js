@@ -10,6 +10,7 @@ import * as P from './people.js';
 import * as PR from './props.js';
 import { heroInstance, heroHeight } from '../heroes3d.js';
 import * as audio from '../audio.js';
+import * as store from '../storage.js';
 import { HEROES } from '../config.js';
 import { BIKE_GEO, TRIKE_GEO, MOTO_GEO, PLANE_GEO, CAR_GEO } from '../heroes3d.js';
 import { installTransit } from './transitsys.js';
@@ -646,6 +647,16 @@ export class CityMode {
     inst(lids, lg, lidM); inst(grates, gg, grM);
   }
 
+  /** Liegt der Punkt auf einer Fahrbahn (egal welcher Straße)? Für Laternen- und Ampelmasten. */
+  onCarriageway(x, z, margin = 0.4) {
+    if (!this._drv) {
+      const D = ['primary', 'secondary', 'tertiary', 'primary_link', 'secondary_link', 'tertiary_link', 'residential', 'unclassified', 'living_street', 'service'];
+      this._drv = this.roadList.filter((r) => D.includes(r.t) && !r.tunnel).map((r) => { const xs = r.p.map((q) => q[0]), zs = r.p.map((q) => q[1]); return { r, b: [Math.min(...xs) - r.w, Math.max(...xs) + r.w, Math.min(...zs) - r.w, Math.max(...zs) + r.w] }; });
+    }
+    for (const { r, b } of this._drv) { if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) continue; if (MAP.distToPolyline(x, z, r.p) < r.w / 2 + margin) return true; }
+    return false;
+  }
+
   /** Echte Querungen von Straßen und Wegen über den Kierlingbach finden (vor dem Bau der Straßen). */
   findCreekCrossings() {
     this.creekSpans = [];
@@ -746,7 +757,14 @@ export class CityMode {
       if (f.k === 'signals' || f.c === 'traffic_signals') {
         // Ampeln an beiden Straßenseiten
         for (const side of [-1, 1]) {
-          const ox = -p.tz * side * (rd.w / 2 + 0.7), oz = p.tx * side * (rd.w / 2 + 0.7), x = p.x + ox, z = p.z + oz, gy = MAP.surface(x, z);
+          const ox = -p.tz * side * (rd.w / 2 + 0.7), oz = p.tx * side * (rd.w / 2 + 0.7);
+          let x = p.x + ox, z = p.z + oz;
+          if (this.onCarriageway(x, z)) { // an Kreuzungen: Mast entlang der Straße an den Fahrbahnrand schieben
+            let ok = false;
+            for (const d of [-2, 2, -4, 4, -6, 6, -8, 8]) { const x2 = x + p.tx * d, z2 = z + p.tz * d; if (!this.onCarriageway(x2, z2)) { x = x2; z = z2; ok = true; break; } }
+            if (!ok) continue;
+          }
+          const gy = MAP.surface(x, z);
           add(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 8), mats.dark, x, gy + 1.6, z);
           const head = add(new THREE.BoxGeometry(0.32, 0.9, 0.25), mats.dark, x, gy + 3.0, z, Math.atan2(p.tx * side, p.tz * side) + (side > 0 ? Math.PI : 0));
           const lights = ['red', 'yellow', 'green'].map((c, i) => { const mm = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: { red: 0xff2a1a, yellow: 0xffb000, green: 0x22dd55 }[c], emissiveIntensity: 0 }); const l = new THREE.Mesh(new THREE.CircleGeometry(0.09, 12), mm); l.position.set(0, 0.28 - i * 0.28, 0.13); head.add(l); const back = l.clone(); back.rotation.y = Math.PI; back.position.z = -0.13; head.add(back); return mm; });
@@ -1654,7 +1672,7 @@ export class CityMode {
     }
     for (const r of rings) r.r = r.pts.reduce((a, p) => a + Math.hypot(p[0] - r.x, p[1] - r.z), 0) / r.pts.length;
     const DRIVE = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'service', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'];
-    const badSpot = (x, z) => rings.some((r) => Math.hypot(x - r.x, z - r.z) < r.r + r.w / 2 + 0.6)
+    const badSpot = (x, z) => this.onCarriageway(x, z, 0.5) || rings.some((r) => Math.hypot(x - r.x, z - r.z) < r.r + r.w / 2 + 0.6)
       || this.roadsAt(x, z).some((rd) => DRIVE.includes(rd.t) && !rd.bridge) || this.roadAt(x, z, 0.3)?.t && DRIVE.includes(this.roadAt(x, z, 0.3).t);
     for (const rd of this.roadList) {
       if (!rd.path || rd.deck || rd.id === 'hkstiege') continue;
@@ -2115,6 +2133,8 @@ export class CityMode {
   }
 
   press(k) {
+    if (this.bigMap) { this.bigMap = false; audio.play('click'); return; } // große Karte: jedes Antippen schließt
+    if (k === 'map') { this.bigMap = true; audio.play('click'); return; }
     const pl = this.player;
     if (k === 'ride') { if (this.aboard || this.climb) return; if (!this.riding && !this.nearRideable()) { const w = this.wallAhead(); if (w && w.h > CLIMB_LOW) this.startClimb('tool'); return; } this.toggleRide(); return; }
     if (k === 'transit') { this.pressTransit(); return; }
@@ -2162,6 +2182,7 @@ export class CityMode {
       this.updateBuses(dt);
       this.updateBoards(dt);
       this.updateShop(dt);
+      this.updateFireworks(dt);
       this.updateWorld(dt);
       this.autoT = (this.autoT || 0) + dt;
       if (this.autoT > 4) { this.autoT = 0; this.save(); }
@@ -2313,11 +2334,51 @@ export class CityMode {
         this.found.add(p.i); p.holder.visible = false; pl.cheer = 1.4;
         audio.play('star');
         const n = this.found.size, total = this.paws.length;
-        if (n === total) { audio.play('fanfare'); this.say(`Geschafft! Alle ${total} Pfotenmarken gefunden – Professor Zahnrads Plan ist geplatzt!`, 6); }
+        if (n === total) { audio.play('fanfare'); this.say(`Geschafft! Alle ${total} Pfotenmarken gefunden – Professor Zahnrads Plan ist geplatzt!`, 6); this.checkMaster(); }
         else this.say(`Pfotenmarke ${p.hint} gefunden! Noch ${total - n}.`, 3);
         this.save();
       }
     }
+  }
+
+  /** Alle Pfotenmarken und alle Orte gefunden → Belohnung: Feuerwerk am Rathausplatz, goldene Meister-Uniform, Abzeichen */
+  checkMaster() {
+    if (this.found.size < this.paws.length || this.visited.size < MAP.PLACES.length + 1) return;
+    const d = store.get(); if (d.cityMaster) return;
+    store.update((x) => { x.cityMaster = true; });
+    audio.play('fanfare');
+    this.say('🏆 MEISTER DER PFOTEN-PATROUILLE! Alle Pfotenmarken und alle Orte gefunden. Feuerwerk über dem Rathausplatz!', 6, 1);
+    setTimeout(() => this.say('⭐ Freigeschaltet: goldene Meister-Uniform (Figuren anpassen) und das Meister-Abzeichen im Menü.', 6, 1), 6500);
+    this.startFireworks(25);
+  }
+
+  startFireworks(sec) {
+    const rp = MAP.PLACES.find((p) => p.id === 'rathausplatz');
+    this.fw = { t: sec, next: 0, bursts: [], x: rp.x, z: rp.z, y: height(rp.x, rp.z) };
+  }
+
+  updateFireworks(dt) {
+    const f = this.fw; if (!f) return;
+    f.t -= dt; f.next -= dt;
+    if (f.t > 0 && f.next <= 0) {
+      f.next = 0.45 + Math.random() * 0.5;
+      const n = 90, pos = new Float32Array(n * 3), vel = [], col = new THREE.Color().setHSL(Math.random(), 0.9, 0.6);
+      const cx = f.x + (Math.random() - 0.5) * 50, cy = f.y + 28 + Math.random() * 18, cz = f.z + (Math.random() - 0.5) * 50;
+      for (let i = 0; i < n; i++) { pos[i * 3] = cx; pos[i * 3 + 1] = cy; pos[i * 3 + 2] = cz; const v = new THREE.Vector3().randomDirection().multiplyScalar(9 + Math.random() * 5); vel.push(v); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({ color: col, size: 0.9, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending });
+      const pts = new THREE.Points(geo, mat); this.scene.add(pts);
+      f.bursts.push({ pts, vel, life: 2.2 });
+      if (Math.hypot(this.player.x - cx, this.player.z - cz) < 250) audio.play('jump', 0.4, true);
+    }
+    for (const b of f.bursts) {
+      b.life -= dt; const P = b.pts.geometry.attributes.position;
+      for (let i = 0; i < b.vel.length; i++) { const v = b.vel[i]; v.y -= 6 * dt; v.multiplyScalar(1 - dt * 0.9); P.setXYZ(i, P.getX(i) + v.x * dt, P.getY(i) + v.y * dt, P.getZ(i) + v.z * dt); }
+      P.needsUpdate = true; b.pts.material.opacity = Math.max(0, b.life / 2.2);
+      if (b.life <= 0) { this.scene.remove(b.pts); b.pts.geometry.dispose(); b.pts.material.dispose(); }
+    }
+    f.bursts = f.bursts.filter((b) => b.life > 0);
+    if (f.t <= 0 && !f.bursts.length) this.fw = null;
   }
 
   bridgeY(rd, x, z) {
@@ -2335,7 +2396,7 @@ export class CityMode {
     if (here?.id !== this.place?.id) {
       this.place = here;
       if (here) {
-        if (!this.visited.has(here.id)) { this.visited.add(here.id); audio.play('checkpoint'); this.say(`Neu entdeckt: ${here.name}!`, 3); this.save(); }
+        if (!this.visited.has(here.id)) { this.visited.add(here.id); audio.play('checkpoint'); this.say(`Neu entdeckt: ${here.name}!`, 3); this.save(); this.checkMaster(); }
         else this.say(`📍 ${here.name}`, 2);
       }
     }
@@ -2407,6 +2468,32 @@ export class CityMode {
     if (this.messages.length > 2) this.messages.shift();
   }
 
+  /** Große Übersichtskarte: Orte, Pfotenmarken, Fahrzeuge (Autos, Motorräder, Flugzeug), Supermarkt, Taxis */
+  drawBigMap(g, W, H, F) {
+    const m = this.mini, pl = this.player;
+    const k = Math.min((W - 40) / m.c.width, (H - 120) / m.c.height), w = m.c.width * k, h = m.c.height * k, x0 = (W - w) / 2, y0 = 52;
+    g.fillStyle = 'rgba(10,16,26,0.82)'; g.fillRect(0, 0, W, H);
+    g.drawImage(m.c, x0, y0, w, h);
+    g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(x0, y0, w, h);
+    const P = (x, z) => [x0 + m.X(x) * k, y0 + m.Z(z) * k];
+    const icon = (x, z, ch, size = 16) => { const [px, py] = P(x, z); g.font = F(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, px, py); };
+    g.font = F(11, 800);
+    for (const p of MAP.PLACES) { const [px, py] = P(p.x, p.z); const v = this.visited.has(p.id); g.fillStyle = v ? 'rgba(46,160,67,0.9)' : 'rgba(31,95,168,0.9)'; const tw = g.measureText(p.name).width + 14; g.beginPath(); g.roundRect(px - tw / 2, py - 20, tw, 16, 8); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText((v ? '✓ ' : '') + p.name, px, py - 12); }
+    for (const p of this.paws) if (!this.found.has(p.i)) icon(p.x, p.z, '🐾', 14);
+    const ICON = { cabrio: '🚗', buggy: '🏎️', moto: '🏍️', plane: '✈️' };
+    for (const r of this.rideables || []) if (ICON[r.type] && (r.free || r === this.riding)) icon(r.obj.position.x, r.obj.position.z, ICON[r.type], r.type === 'plane' ? 20 : 15);
+    if (this.shop) icon(this.shop.cx, this.shop.cz, '🛒', 18);
+    if (this.taxiStand) icon(this.taxiStand.x, this.taxiStand.z, '🚕', 16);
+    const st = this.stationPlatform; if (st) icon(st.x, st.z, '🚆', 16);
+    const [px, py] = P(pl.x, pl.z);
+    g.save(); g.translate(px, py); g.rotate(-pl.face + Math.PI); g.fillStyle = '#e84538'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke(); g.restore();
+    g.fillStyle = '#fff'; g.font = F(18, 900); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🗺️ Stadtplan Klosterneuburg', W / 2, 28);
+    g.font = F(13, 700); g.fillText('🐾 Pfotenmarke   🚗 Cabrio   🏎️ Buggy   🏍️ Goldenes Motorrad   ✈️ Flugzeug   🛒 Supermarkt   🚕 Taxi   🚆 Bahnhof   ▲ du', W / 2, y0 + h + 22);
+    g.font = F(12, 600); g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText('Antippen zum Schließen', W / 2, y0 + h + 44);
+    for (const key of Object.keys(this.btn)) delete this.btn[key];
+    this.btn.closeMap = { x: W / 2, y: H / 2, w: W, h: H, r: 0 };
+  }
+
   buildMinimap() {
     const S = 0.3, X0 = -760, Z0 = -500, W = Math.round(1520 * S), H = Math.round(1020 * S);
     const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -2468,10 +2555,12 @@ export class CityMode {
     const y1 = my + R + 22;
     pill(mx - 70, y1 - 14, 140, 28); g.fillStyle = '#fff'; g.fillText(`${tIcon} ${hh}:${mm} · ${TIME_NAME[this.timeMode]}`, mx, y1 + 1);
     this.btn.time = { x: mx, y: y1, r: 22 };
+    this.btn.map = { x: mx, y: my, r: R };
     const y2 = y1 + 34;
     pill(mx - 70, y2 - 14, 140, 28); g.fillStyle = '#fff'; g.fillText(`${sIcon} ${SEASON_NAME[this.season]}${this.seasonMode === 'echt' ? '' : ' ✎'}`, mx, y2 + 1);
     this.btn.season = { x: mx, y: y2, r: 22 };
     // Nachrichten
+    if (this.bigMap) this.drawBigMap(g, W, H, F);
     // klein am linken Rand unter der Ortsanzeige, nicht mitten im Bild
     let y = 100;
     const mw = Math.min(280, W * 0.34);

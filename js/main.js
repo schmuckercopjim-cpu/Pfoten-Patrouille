@@ -397,7 +397,8 @@ function showCustom() {
   if (!customHero || !d.unlockedHeroes.includes(customHero)) customHero = d.selectedHero;
   const cu = H.customOf(customHero);
   const hex = (n) => '#' + n.toString(16).padStart(6, '0');
-  const sw = (key) => CUSTOM_OPTS[key].map(([name, v]) => `<button class="swatch ${cu[key] === v ? 'on' : ''}" title="${name}" data-cust="${key}" data-val="${v}" style="background:${v == null ? `linear-gradient(135deg, ${hex(H.FUR_DEFAULT[customHero])} 50%, #fff 50%)` : hex(v)}"></button>`).join('');
+  const opts = { ...CUSTOM_OPTS, jacket: d.cityMaster ? [...CUSTOM_OPTS.jacket, ['Gold ⭐ (Meister)', 0xc9a227]] : CUSTOM_OPTS.jacket };
+  const sw = (key) => opts[key].map(([name, v]) => `<button class="swatch ${cu[key] === v ? 'on' : ''}" title="${name}" data-cust="${key}" data-val="${v}" style="background:${v == null ? `linear-gradient(135deg, ${hex(H.FUR_DEFAULT[customHero])} 50%, #fff 50%)` : hex(v)}"></button>`).join('');
   const tg = (key, label, on) => `<button class="${on ? 'on' : ''}" data-ctog="${key}">${label}</button>`;
   const el = $('#s-custom');
   el.innerHTML = `<button class="btn back" data-a="menu">◀ ZURÜCK</button><h1 class="title">FIGUREN ANPASSEN</h1>
