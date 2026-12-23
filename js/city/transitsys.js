@@ -440,7 +440,7 @@ export const TransitMixin = {
     let front = 0, fd = Infinity;
     P.forEach((a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 5) return; const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L; for (let d = 1; d < 15; d++) if (this.roadAt(mx + nx * d, mz + nz * d, 0)) { if (d < fd) { fd = d; front = i; } break; } });
     const wallM = new THREE.MeshStandardMaterial({ color: 0xeee6d4, roughness: 0.9 });
-    const glassM = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, depthWrite: false });
+    const glassM = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.1, depthWrite: false });
     const frameM = new THREE.MeshStandardMaterial({ color: 0x33383d, metalness: 0.5, roughness: 0.4 });
     const walls = [], glass = [], frames = [];
     const seg = (ax, az, bx, bz, y, h, arr, th = 0.25) => {
@@ -456,7 +456,7 @@ export const TransitMixin = {
       const nx = -uz, nz = ux;
       const col = (s0, s1) => { const m0 = s0 + 0.0, mx = a[0] + ux * (s0 + s1) / 2 + nx * 0.12, mz = a[1] + uz * (s0 + s1) / 2 + nz * 0.12; void m0; this.addBox(mx, mz, (s1 - s0) / 2, 0.14, Math.atan2(-uz, ux), y0 + FH); };
       if (i === front) {
-        const d0 = L / 2 - 1.3, d1 = L / 2 + 1.3;
+        const DW = Math.min(2.3, L / 2 - 1.2), d0 = L / 2 - DW, d1 = L / 2 + DW; // breiter Eingang (4,6 m) mit Schiebetüren
         seg(a[0], a[1], a[0] + ux * 0.4, a[1] + uz * 0.4, y0, FH, walls);
         seg(a[0] + ux * (L - 0.4), a[1] + uz * (L - 0.4), b[0], b[1], y0, FH, walls);
         seg(a[0] + ux * 0.4, a[1] + uz * 0.4, a[0] + ux * d0, a[1] + uz * d0, y0, 0.5, frames, 0.3);
@@ -467,10 +467,65 @@ export const TransitMixin = {
         for (let s = 0.4; s <= L - 0.4; s += (L - 0.8) / Math.max(1, Math.round((L - 0.8) / 2.2))) if (s < d0 - 0.1 || s > d1 + 0.1) seg(a[0] + ux * (s - 0.05), a[1] + uz * (s - 0.05), a[0] + ux * (s + 0.05), a[1] + uz * (s + 0.05), y0, FH - 0.8, frames, 0.12);
         col(0, d0); col(d1, L);
         this.shop.door = { x: a[0] + ux * L / 2, z: a[1] + uz * L / 2, nx, nz, ux, uz };
-        // Schild über dem Eingang (neutral, ohne Markenlogo)
-        const sg = this.signMesh('LEBENSMITTEL · FEINKOST', Math.min(L - 1, 8), 0.7, '#2f3a33', '#f6efe0');
-        sg.position.set(a[0] + ux * L / 2 - nx * 0.25, y0 + FH + 0.5, a[1] + uz * L / 2 - nz * 0.25); sg.rotation.y = Math.atan2(-nx, -nz) + Math.PI; g.add(sg);
-        const aw = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 1.2), frameM); aw.position.set(this.shop.door.x - nx * 0.6, y0 + 3.0, this.shop.door.z - nz * 0.6); aw.rotation.y = Math.atan2(ux, uz) + Math.PI / 2; g.add(aw);
+        // Schild über dem Eingang (neutral, ohne Markenlogo): großer roter SUPERMARKT-Schriftzug mit Einkaufswagen
+        const sw = Math.min(L - 1, 11), sh = 1.3;
+        const st = document.createElement('canvas'); st.width = 1024; st.height = Math.round(1024 * sh / sw); const sg2 = st.getContext('2d');
+        { const W2 = st.width, H2 = st.height; sg2.fillStyle = '#d8262f'; sg2.fillRect(0, 0, W2, H2); sg2.fillStyle = '#ffffff'; sg2.fillRect(0, H2 - 14, W2, 14);
+          // Einkaufswagen-Piktogramm
+          const cx0 = H2 * 0.75, cy0 = H2 * 0.5, k = H2 / 120; sg2.strokeStyle = '#fff'; sg2.lineWidth = 7 * k; sg2.lineJoin = 'round';
+          sg2.beginPath(); sg2.moveTo(cx0 - 45 * k, cy0 - 30 * k); sg2.lineTo(cx0 - 30 * k, cy0 - 30 * k); sg2.lineTo(cx0 - 15 * k, cy0 + 15 * k); sg2.lineTo(cx0 + 35 * k, cy0 + 15 * k); sg2.lineTo(cx0 + 45 * k, cy0 - 15 * k); sg2.lineTo(cx0 - 24 * k, cy0 - 15 * k); sg2.stroke();
+          sg2.fillStyle = '#fff'; for (const dx of [-8, 28]) { sg2.beginPath(); sg2.arc(cx0 + dx * k, cy0 + 28 * k, 7 * k, 0, 7); sg2.fill(); }
+          sg2.font = `900 ${Math.round(H2 * 0.5)}px Arial, Helvetica, sans-serif`; sg2.textAlign = 'center'; sg2.textBaseline = 'middle'; sg2.fillText('SUPERMARKT', W2 / 2 + H2 * 0.45, H2 * 0.47); }
+        const stx = new THREE.CanvasTexture(st); stx.colorSpace = THREE.SRGBColorSpace;
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, 0.18), [frameM, frameM, frameM, frameM, new THREE.MeshStandardMaterial({ map: stx, emissive: 0xffffff, emissiveMap: stx, emissiveIntensity: 0.35 }), frameM]);
+        sign.position.set(a[0] + ux * L / 2 - nx * 0.2, y0 + FH + 0.75, a[1] + uz * L / 2 - nz * 0.2); sign.rotation.y = Math.atan2(-nx, -nz); g.add(sign);
+        // durchgehendes rotes Band über den Schaufenstern
+        seg(a[0] + ux * 0.4 - nx * 0.06, a[1] + uz * 0.4 - nz * 0.06, a[0] + ux * (L - 0.4) - nx * 0.06, a[1] + uz * (L - 0.4) - nz * 0.06, y0 + FH - 0.8, 0.8, this._shopRed = this._shopRed || [], 0.1);
+        // Plakate in den Schaufenstern
+        const poster = (txt, sub, col, s0) => {
+          const c = document.createElement('canvas'); c.width = 256; c.height = 360; const q = c.getContext('2d');
+          q.fillStyle = col; q.fillRect(0, 0, 256, 360); q.fillStyle = '#fff'; q.fillRect(12, 12, 232, 336); q.fillStyle = col;
+          q.font = '900 54px Arial'; q.textAlign = 'center'; q.fillText(txt, 128, 90); q.font = '700 30px Arial'; q.fillStyle = '#333'; sub.split('|').forEach((l, i) => q.fillText(l, 128, 160 + i * 42));
+          q.fillStyle = '#ffd400'; q.beginPath(); q.arc(128, 300, 40, 0, 7); q.fill(); q.fillStyle = '#d8262f'; q.font = '900 30px Arial'; q.fillText('−30%', 128, 311);
+          const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.26), new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide }));
+          m.position.set(a[0] + ux * s0 + nx * 0.12, y0 + 1.55, a[1] + uz * s0 + nz * 0.12); m.rotation.y = Math.atan2(-nx, -nz); g.add(m);
+        };
+        const posters = [['ANGEBOT', 'Frisches|Obst', '#d8262f'], ['FRISCH', 'Brot &|Gebäck', '#2e8b3e'], ['NEU', 'Joghurt|& Käse', '#1f5fa8'], ['ANGEBOT', 'Gemüse|der Saison', '#e67e22']];
+        let pi = 0; for (let s0 = 1.6; s0 < L - 1; s0 += 3.2) { if (s0 > d0 - 0.8 && s0 < d1 + 0.8) continue; poster(...posters[pi++ % posters.length], s0); }
+        // Schiebetüren aus Glas (öffnen sich, wenn jemand davor steht)
+        const doors = [];
+        for (const side of [-1, 1]) {
+          const dg = new THREE.Group(), w2 = DW;
+          const pane = new THREE.Mesh(new THREE.BoxGeometry(w2, FH - 1.0, 0.05), glassM); pane.position.y = (FH - 1.0) / 2; dg.add(pane);
+          for (const yy of [0.02, FH - 1.02]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(w2, 0.06, 0.07), frameM); bar.position.y = yy; dg.add(bar); }
+          for (const xx of [-w2 / 2, w2 / 2]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, FH - 1.0, 0.07), frameM); bar.position.set(xx, (FH - 1.0) / 2, 0); dg.add(bar); }
+          const stk = new THREE.Mesh(new THREE.CircleGeometry(0.18, 20), new THREE.MeshStandardMaterial({ color: 0x2e8b3e, side: THREE.DoubleSide })); stk.position.set(side * -0.25 * w2, 1.3, 0.04); dg.add(stk);
+          dg.rotation.y = Math.atan2(-uz, ux); g.add(dg);
+          doors.push({ g: dg, side, base: L / 2 + side * w2 / 2 });
+        }
+        this.shopDoors = { list: doors, a, ux, uz, nx, nz, y0, open: 0, DW };
+        // Fußmatte mit Pfeil „EINGANG“
+        const mc = document.createElement('canvas'); mc.width = 256; mc.height = 128; const mq = mc.getContext('2d');
+        mq.fillStyle = '#2e3b33'; mq.fillRect(0, 0, 256, 128); mq.fillStyle = '#7fd08a'; mq.font = '900 34px Arial'; mq.textAlign = 'center'; mq.fillText('EINGANG', 128, 46);
+        mq.beginPath(); mq.moveTo(128, 120); mq.lineTo(98, 78); mq.lineTo(118, 78); mq.lineTo(118, 60); mq.lineTo(138, 60); mq.lineTo(138, 78); mq.lineTo(158, 78); mq.closePath(); mq.fill();
+        const mt = new THREE.CanvasTexture(mc); mt.colorSpace = THREE.SRGBColorSpace;
+        const mat2 = new THREE.Mesh(new THREE.PlaneGeometry(DW * 1.6, 1.6), new THREE.MeshStandardMaterial({ map: mt })); mat2.rotation.x = -Math.PI / 2; mat2.rotation.z = Math.atan2(nx, nz) + Math.PI;
+        mat2.position.set(a[0] + ux * L / 2 - nx * 0.9, Math.max(y0, height(a[0] + ux * L / 2 - nx * 0.9, a[1] + uz * L / 2 - nz * 0.9)) + 0.03, a[1] + uz * L / 2 - nz * 0.9); g.add(mat2);
+        // Obst- und Gemüsestand vor den Schaufenstern (schräge Kisten, keine Kollision: Gehsteig bleibt frei)
+        const crates = [], cm2 = new THREE.MeshStandardMaterial({ color: 0xb07a45, roughness: 0.9 });
+        const fruitCols = [0xd62d20, 0xf6c445, 0x4caf50, 0xff8c1a, 0x7b2d8b, 0x9ccc3c];
+        const fruit = [];
+        for (const sideK of [-1, 1]) for (let j = 0; j < 3; j++) {
+          const s0 = sideK < 0 ? d0 - 0.9 - j * 1.1 : d1 + 0.9 + j * 1.1; if (s0 < 0.8 || s0 > L - 0.8) continue;
+          const x = a[0] + ux * s0 - nx * 0.45, z = a[1] + uz * s0 - nz * 0.45, yb = Math.max(y0, height(x, z));
+          const cg = new THREE.BoxGeometry(1.0, 0.25, 0.6); cg.rotateX(0.25); cg.rotateY(Math.atan2(-uz, ux)); cg.translate(x, yb + 0.6, z); crates.push(cg);
+          const leg = new THREE.BoxGeometry(0.9, 0.5, 0.05); leg.rotateY(Math.atan2(-uz, ux)); leg.translate(x, yb + 0.25, z); crates.push(leg);
+          const col = fruitCols[(j + (sideK > 0 ? 3 : 0)) % fruitCols.length];
+          for (let f = 0; f < 10; f++) { const fu = (f % 5 - 2) * 0.17, fv = (Math.floor(f / 5) - 0.5) * 0.22; const sp = new THREE.SphereGeometry(0.085, 8, 6); sp.translate(x + ux * fu - nx * fv, yb + 0.76 - fv * 0.25, z + uz * fu - nz * fv); fruit.push([sp, col]); }
+        }
+        if (crates.length) g.add(new THREE.Mesh(mergeGeometries(crates), cm2));
+        for (const c of fruitCols) { const list = fruit.filter((f) => f[1] === c).map((f) => f[0]); if (list.length) g.add(new THREE.Mesh(mergeGeometries(list), new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }))); }
       } else {
         seg(a[0], a[1], b[0], b[1], y0, FH, walls);
         col(0, L);
@@ -478,6 +533,7 @@ export const TransitMixin = {
     });
     const add = (arr, mat, shadow) => { if (!arr.length) return; const m = new THREE.Mesh(mergeGeometries(arr), mat); m.castShadow = shadow; m.receiveShadow = true; g.add(m); return m; };
     add(walls, wallM, true); add(frames, frameM, true); add(glass, glassM, false);
+    if (this._shopRed?.length) { add(this._shopRed, new THREE.MeshStandardMaterial({ color: 0xd8262f, roughness: 0.6 }), false); this._shopRed = null; }
     // Obergeschoße (Altstadthaus über dem Geschäft) mit Fensterreihen
     const shape = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)));
     const upper = new THREE.ExtrudeGeometry(shape, { depth: top - FH, bevelEnabled: false });
@@ -545,7 +601,7 @@ export const TransitMixin = {
       piece(new THREE.BoxGeometry(0.8, 2.0, 2.0), 0xf2f2f2, u, fv, 1.0, Math.PI / 2); piece(new THREE.BoxGeometry(0.05, 1.5, 1.8), 0x9fd8ff, u, fv - 0.42, 1.1, Math.PI / 2);
       const [x, z] = toW(u, fv); this.addBox(x, z, 1.0, 0.45, yawF, y0 + 2.1);
     }
-    for (let k = 0; k < 4; k++) { const u = -1.9 - k * 0.55, v = 1.6; if (!inside(u, v, 0.5)) continue; piece(new THREE.BoxGeometry(0.5, 0.5, 0.8), 0xb0b6ba, u, v, 0.65); piece(new THREE.BoxGeometry(0.48, 0.02, 0.78), 0x6b7378, u, v, 0.4); for (const du of [-0.2, 0.2]) for (const dv of [-0.32, 0.32]) piece(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8), 0x222222, u + du, v + dv, 0.06, 0); }
+    for (let k = 0; k < 4; k++) { const u = -6.2 - k * 0.55, v = 1.6; if (!inside(u, v, 0.5)) continue; piece(new THREE.BoxGeometry(0.5, 0.5, 0.8), 0xb0b6ba, u, v, 0.65); piece(new THREE.BoxGeometry(0.48, 0.02, 0.78), 0x6b7378, u, v, 0.4); for (const du of [-0.2, 0.2]) for (const dv of [-0.32, 0.32]) piece(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8), 0x222222, u + du, v + dv, 0.06, 0); }
     // Feinkost-Theke
     if (inside(9, 8, 1.5)) { piece(new THREE.BoxGeometry(4.5, 1.0, 1.0), 0xe8e2d4, 9, 8, 0.5, Math.PI / 2); piece(new THREE.BoxGeometry(4.4, 0.45, 0.9), 0xcfe9f5, 9, 8, 1.25, Math.PI / 2); const [x, z] = toW(9, 8); this.addBox(x, z, 2.3, 0.55, yawF + Math.PI / 2, y0 + 1.5); }
     if (deco.length) { const m = new THREE.Mesh(mergeGeometries(deco), vMat); m.castShadow = true; m.receiveShadow = true; g.add(m); }
@@ -567,8 +623,16 @@ export const TransitMixin = {
     const k = inside ? 1 : d < 40 ? 0.5 : 0;
     this.shopLight.intensity = lerp(this.shopLight.intensity, k * 14, Math.min(1, dt * 3));
     this.shopLight2.intensity = this.shopLight.intensity;
-    if (inside && !this.wasInShop) this.say('🛒 Willkommen im Lebensmittelmarkt! Schau dich um – Regale, Kühlregale, Feinkost-Theke und Kassen.', 3.5);
+    if (inside && !this.wasInShop) this.say('🛒 Willkommen im Supermarkt! Schau dich um – Regale, Kühlregale, Feinkost-Theke und Kassen.', 3.5);
     this.wasInShop = inside;
+    const D = this.shopDoors;
+    if (D) { // automatische Schiebetüren
+      const door = this.shop.door, near = Math.abs((pl.x - door.x) * door.ux + (pl.z - door.z) * door.uz) < D.DW + 1.5 && Math.abs((pl.x - door.x) * door.nx + (pl.z - door.z) * door.nz) < 4;
+      const was = D.open; D.open = lerp(D.open, near ? 1 : 0, Math.min(1, dt * 4));
+      if (near && was < 0.05) H.audio.play('whoosh', 0.25, true);
+      for (const d of D.list) { const s0 = d.base + d.side * D.open * D.DW * 0.95; d.g.position.set(D.a[0] + D.ux * s0 + D.nx * 0.05, D.y0, D.a[1] + D.uz * s0 + D.nz * 0.05); }
+    }
+    if (!inside && d < 18 && !this.shopHint) { this.shopHint = true; this.say('🛒 Der Supermarkt ist hier – der Eingang mit den Schiebetüren ist unter dem roten SUPERMARKT-Schild.', 4, 2); }
   },
 };
 

@@ -251,6 +251,11 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.17.0 – Supermarkt erkennbar und leichter zu betreten
+- Eingang auf 4,6 m verbreitert, automatische Glas-Schiebetüren, Fußmatte „EINGANG“, Einkaufswagen aus dem Eingangsbereich verschoben.
+- Front klar als Supermarkt erkennbar: großes rotes SUPERMARKT-Schild mit Einkaufswagen-Symbol (ohne Markenlogo), rotes Band, Angebotsplakate, Obst- und Gemüsekisten vor den Schaufenstern, hellere Scheiben.
+- Hinweis in der Nähe, wo der Eingang ist.
+
 ## Version 2.16.0 – Fahrzeugsteuerung mit Gas
 - Fahrrad, Dreirad, goldenes Motorrad, Cabrio und Buggy: grüner Knopf (GAS) gedrückt halten = Gas geben, Joystick links/rechts = lenken, Joystick zurück = bremsen und danach langsam rückwärts. Loslassen = ausrollen.
 - Tempo in km/h unter dem GAS-Knopf. Tastatur: Leertaste = Gas, A/D = lenken, S = bremsen.
