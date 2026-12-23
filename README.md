@@ -251,6 +251,17 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.14.0 – 3D-Missionen
+- 🎯-Knopf oben (neben den Zählern): fünf Missionen, die auf „Stadt erkunden“ aufbauen. Freigeschaltet mit 3, 5, 7, 9 und 11 Pfotenmarken, immer nach der vorigen Mission:
+  1. Spinnenbot-Alarm (Stadtplatz): 8 flüchtende Spinnenbots fangen, Hüpffröschen ausweichen
+  2. Über den Dächern (Rathausplatz): 6 goldene Zahnräder von den Dächern holen (Leiter/Enterhaken), Robo-Wespen
+  3. Robo-Rumpel im Happyland: Bosskampf in drei Phasen – Sturmangriff ausweichen, Kern am Rücken treffen, über Stampfwellen springen
+  4. Kuddelmuddel am Kierlingbach: 6 Störsender am Bach ausschalten
+  5. Sturm über Klosterneuburg: mit dem Polizeiflugzeug den Brummbaron 3-mal rammen
+- Zeitlimit, Treffer kosten 5 Sekunden, 1–3 Sterne nach Zeit, Bestzeiten werden gespeichert.
+- Alle 5 Missionen: Titel Patrouillen-Chef, Feuerwerk und goldene Leuchtstreifen in „Figuren anpassen“.
+- Stadtplan: Fehler behoben, nach dem Schließen hing die Steuerung. Jetzt mit ✖-Knopf, Zoom (+ / − oder zwei Finger), Verschieben durch Ziehen, schärfere Karte, ohne Ortsbeschriftungen.
+
 ## Version 2.13.0
 - Autos haben jetzt sichtbare Windschutz-, Heck- und Seitenscheiben.
 - Minikarte antippen öffnet den großen Stadtplan: Orte, fehlende Pfotenmarken, freie Cabrios, Buggys, goldene Motorräder, das Flugzeug, der Supermarkt, Taxistand und Bahnhof.

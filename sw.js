@@ -42,6 +42,7 @@ const FILES = [
   'js/city/sound.js',
   'js/city/flight.js',
   'js/city/climb.js',
+  'js/city/missions.js',
   'js/city/buildings.js',
   'js/city/props.js',
   'assets/models/animals/shiba.glb',
