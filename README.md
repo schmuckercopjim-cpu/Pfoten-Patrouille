@@ -251,6 +251,11 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.18.1 – kein Ruckeln mehr beim Start
+- Beim Laden werden alle Shader und Modelle einmal vorab auf die Grafikkarte geladen (Aufwärmen), damit es später beim Herumlaufen nicht hakt.
+- Die automatische Anpassung wartet, bis alles geladen ist, und senkt nur noch bei anhaltendem Ruckeln ab. Auf dem iPad schaltet sie nicht mehr zurück nach oben (das Hin und Her verursachte Hänger).
+- Schatten werden nie mehr ganz abgeschaltet (das zwang alle Shader zum Neu-Übersetzen) und wieder jedes Bild gleichmäßig berechnet – gleichmäßige Bildfolge statt Ruckeln.
+
 ## Version 2.18.0 – flüssiger am iPad
 - Automatische Leistungsanpassung: Das Spiel misst die Bildrate und senkt bei Ruckeln stufenweise Auflösung, Schattenqualität und Sichtweite für Details (5 Stufen). Läuft es wieder flüssig, geht es langsam zurück nach oben. iPad/Tablet startet direkt auf einer schonenden Stufe.
 - Punktlichter von 14 auf 6 reduziert (jedes Licht kostet auf dem iPad bei jedem Bildpunkt).

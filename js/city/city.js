@@ -32,10 +32,10 @@ let sharedRenderer = null, sharedCanvas = null;
 // Leistungsstufen: 0 = schönste Grafik … 4 = am flüssigsten. Wird während des Spiels automatisch angepasst.
 const PERF = [
   { dpr: 1.5, sm: 2048, shEvery: 1, peopleR: 120, animR: 80, shadowPeople: 45, treeR: 130, rideR: 220, hud: 2 },
-  { dpr: 1.25, sm: 2048, shEvery: 2, peopleR: 85, animR: 60, shadowPeople: 25, treeR: 110, rideR: 160, hud: 2 },
-  { dpr: 1.0, sm: 1024, shEvery: 2, peopleR: 65, animR: 45, shadowPeople: 0, treeR: 90, rideR: 120, hud: 1.5 },
-  { dpr: 0.85, sm: 1024, shEvery: 3, peopleR: 50, animR: 35, shadowPeople: 0, treeR: 70, rideR: 90, hud: 1.5 },
-  { dpr: 0.7, sm: 0, shEvery: 0, peopleR: 38, animR: 26, shadowPeople: 0, treeR: 55, rideR: 70, hud: 1.25 },
+  { dpr: 1.25, sm: 2048, shEvery: 1, peopleR: 85, animR: 60, shadowPeople: 25, treeR: 110, rideR: 160, hud: 2 },
+  { dpr: 1.0, sm: 1024, shEvery: 1, peopleR: 65, animR: 45, shadowPeople: 0, treeR: 90, rideR: 120, hud: 1.5 },
+  { dpr: 0.85, sm: 1024, shEvery: 1, peopleR: 50, animR: 35, shadowPeople: 0, treeR: 70, rideR: 90, hud: 1.5 },
+  { dpr: 0.7, sm: 512, shEvery: 1, peopleR: 38, animR: 26, shadowPeople: 0, treeR: 55, rideR: 70, hud: 1.25 },
 ];
 const IS_TABLET = /iPad|iPhone|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -1380,6 +1380,7 @@ export class CityMode {
     this.buildParkedCars();
     this.buildRideables();
     this.loadAnimals();
+    requestAnimationFrame(() => { if (!this.dead) this.warmUp(); });
   }
 
   // Parkende Autos: entlang ruhiger Straßen (halb am Gehsteig, wie in der Altstadt üblich) und auf Parkplätzen
@@ -2338,25 +2339,41 @@ export class CityMode {
     }
     this.detT = (this.detT || 0) - dt; if (this.detT <= 0) { this.detT = 0.4; this.cullDetails(); }
     // Messung (erst nach dem Laden, Pausen und Ladehänger nicht mitzählen)
-    if (this.paused || this.t < 6 || dt >= 0.2) return;
-    const m = this.perfM = this.perfM || { t: 0, n: 0, good: 0, cool: 0 };
+    if (this.paused || !this.warmed || this.t < this.warmed + 4 || dt >= 0.2) return;
+    const m = this.perfM = this.perfM || { t: 0, n: 0, good: 0, bad: 0, cool: 0 };
     m.t += dt; m.n++; m.cool = Math.max(0, m.cool - dt);
     if (m.t < 2) return;
     const avg = m.t / m.n; m.t = 0; m.n = 0;
-    if (avg > 1 / 36 && this.perfLevel < PERF.length - 1 && m.cool <= 0) { this.setPerf(this.perfLevel + 1); m.cool = 3; m.good = 0; }
-    else if (avg < 1 / 57) { if (++m.good >= 5 && this.perfLevel > this.perfMin && m.cool <= 0) { this.setPerf(this.perfLevel - 1); m.good = 0; m.cool = 12; } }
-    else m.good = 0;
+    if (avg > 1 / 36) { m.good = 0; if (++m.bad >= 2 && this.perfLevel < PERF.length - 1 && m.cool <= 0) { this.setPerf(this.perfLevel + 1); m.cool = 4; m.bad = 0; } }
+    else { m.bad = 0; if (avg < 1 / 57 && !IS_TABLET) { if (++m.good >= 8 && this.perfLevel > this.perfMin && m.cool <= 0) { this.setPerf(this.perfLevel - 1); m.good = 0; m.cool = 25; } } else m.good = 0; }
   }
 
   setPerf(level) {
     const old = this.perf; this.perfLevel = level; const P = this.perf = PERF[level];
     if (P.sm !== old.sm) {
-      if (!P.sm) this.sun.castShadow = false;
-      else { this.sun.castShadow = true; this.sun.shadow.mapSize.set(P.sm, P.sm); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+      this.sun.shadow.mapSize.set(P.sm, P.sm); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; // Schatten nie ganz aus: das würde alle Shader neu übersetzen (langer Hänger)
     }
     this.resize(); this.treeLod();
     for (const w of this.walkers || []) w.p.shadowOn = undefined; // Schatten der Leute neu setzen
     this.propShadows();
+  }
+
+  /** Einmal alles sichtbar schalten und in ein winziges Bild zeichnen: Shader übersetzen und Modelle auf die
+   *  Grafikkarte laden, solange noch der Ladebildschirm läuft – sonst hakt es später beim Herumlaufen. */
+  warmUp() {
+    const r = this.renderer, hidden = [];
+    this.scene.traverse((o) => { if (!o.visible && (o.isMesh || o.isGroup || o.isInstancedMesh) && o !== this.snow) { hidden.push(o); o.visible = true; } });
+    try {
+      r.compile(this.scene, this.camera);
+      const rt = this.warmRT = this.warmRT || new THREE.WebGLRenderTarget(64, 64);
+      const fc = []; this.scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { fc.push(o); o.frustumCulled = false; } });
+      r.setRenderTarget(rt); r.shadowMap.needsUpdate = true; r.render(this.scene, this.camera); r.setRenderTarget(null);
+      for (const o of fc) o.frustumCulled = true;
+    } catch (e) { console.warn('warmUp', e); }
+    for (const o of hidden) o.visible = false;
+    for (const d of this.details || []) d.on = undefined;
+    this.cullDetails(); this.treeLod();
+    this.warmed = this.t || 0.01;
   }
 
   /** Baum- und Busch-Modelle werfen nur bei hoher Stufe Schatten (Schattenbild kostet sonst doppelt) */
