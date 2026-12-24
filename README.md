@@ -251,6 +251,10 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.18.2 – unsichtbare Robo-Wespe behoben
+- Fehler im 2D-Spiel: Die Robo-Wespen (u. a. Level 2 über den Dächern nach dem ersten Checkpoint) wurden als leeres, durchsichtiges 3D-Bild gezeichnet – sie waren unsichtbar, konnten aber ein Leben kosten.
+- 3D-Figurenbilder werden jetzt mit der animierten Pose genau eingerahmt; ist ein Bild trotzdem leer, zeichnet das Spiel automatisch die gemalte 2D-Figur. So kann kein Gegner mehr unsichtbar sein.
+
 ## Version 2.18.1 – kein Ruckeln mehr beim Start
 - Beim Laden werden alle Shader und Modelle einmal vorab auf die Grafikkarte geladen (Aufwärmen), damit es später beim Herumlaufen nicht hakt.
 - Die automatische Anpassung wartet, bis alles geladen ist, und senkt nur noch bei anhaltendem Ruckeln ab. Auf dem iPad schaltet sie nicht mehr zurück nach oben (das Hin und Her verursachte Hänger).

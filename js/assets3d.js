@@ -148,7 +148,7 @@ function portraitRenderer() {
  */
 export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h = 118, yaw = 0.55) {
   const key = `${name}_${anim}_${frame}_${w}x${h}_${yaw}_${customKey(name)}`;
-  if (portraitCache.has(key)) return portraitCache.get(key);
+  if (portraitCache.has(key)) return portraitCache.get(key) || null;
   const c = cache.get(name);
   if (!c && !isProcHero(name)) { if (MODELS[name] && !loading.has(name)) { loading.add(name); loadOne(name); } return null; }
   const { renderer, scene, camera } = portraitRenderer();
@@ -163,7 +163,9 @@ export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h 
     inst.mixer.update(0);
     inst.mixer.setTime((frame / Math.max(1, frames)) * dur);
   }
-  const box = new THREE.Box3().setFromObject(inst.root);
+  inst.root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inst.root, true); // genau: berücksichtigt die animierte (Skinning-)Pose
+  if (box.isEmpty()) box.setFromObject(inst.root);
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
   const px = 2, W = Math.round(w * px), H = Math.round(h * px);
   renderer.setSize(W, H, false);
@@ -179,6 +181,11 @@ export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h 
   out.getContext('2d').drawImage(renderer.domElement, 0, 0);
   scene.remove(inst.root);
   inst.dispose();
+  // Sicherheitsnetz: leeres (durchsichtiges) Bild nie verwenden – sonst wäre z. B. ein Gegner unsichtbar.
+  // Dann zeichnet das Spiel stattdessen die gemalte 2D-Figur.
+  const px2 = out.getContext('2d').getImageData(0, 0, W, H).data;
+  let opaque = 0; for (let i = 3; i < px2.length; i += 16) if (px2[i] > 40) opaque++;
+  if (opaque < 20) { portraitCache.set(key, null); console.warn('3D-Bild leer, nehme 2D-Figur:', name, anim, frame); return null; }
   const t = { img: out, w, h };
   portraitCache.set(key, t);
   return t;
