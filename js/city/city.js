@@ -543,13 +543,40 @@ export class CityMode {
       const g = drapePolygon(a.p, a.holes || [], kind === 'water' ? null : 0.18, kind === 'platform' ? 0.9 : 0, 1 / 3);
       if (!g) continue;
       if (kind === 'water') { this.waterAreas.push(a); g.translate(0, 0, 0); (geos.water ||= []).push(g); continue; }
-      (geos[kind] ||= []).push(g);
+      const g2 = this.dropCutTris(g, a.bb); if (!g2) continue; // Plätze/Parkplätze nicht als Platte über Hohlweg oder Unterführung
+      (geos[kind] ||= []).push(g2);
     }
     this.areaMeshes = [];
     for (const [k, list] of Object.entries(geos)) {
       if (k === 'water') { this.waterGeos = list; continue; }
       const m = new THREE.Mesh(mergeGeometries(list), this.areaMats[k]); m.receiveShadow = true; this.scene.add(m);
     }
+  }
+
+  /** Dreiecke entfernen, die über einem Einschnitt (Hundskehle, Bahnunterführung) liegen würden */
+  dropCutTris(g, bb) {
+    const near = (bb[1] > -235 && bb[0] < -90 && bb[3] > 80 && bb[2] < 215) || (bb[1] > -55 && bb[0] < 40 && bb[3] > -350 && bb[2] < -265);
+    if (!near) return g;
+    const src = g.index ? g.toNonIndexed() : g, pos = src.attributes.position, keep = [];
+    const n = pos.count / 3;
+    for (let t = 0; t < n; t++) {
+      let bad = false;
+      for (let k = 0; k < 4 && !bad; k++) { // drei Ecken + Mitte prüfen
+        let x, z;
+        if (k < 3) { x = pos.getX(t * 3 + k); z = pos.getZ(t * 3 + k); } else { x = (pos.getX(t * 3) + pos.getX(t * 3 + 1) + pos.getX(t * 3 + 2)) / 3; z = (pos.getZ(t * 3) + pos.getZ(t * 3 + 1) + pos.getZ(t * 3 + 2)) / 3; }
+        if (MAP.cutDepth(x, z) > 0.25 && !MAP.onDeck(x, z) && !MAP.onRailDeck(x, z)) bad = true;
+      }
+      if (!bad) keep.push(t);
+    }
+    if (keep.length === n) return g;
+    if (!keep.length) return null;
+    const out = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(src.attributes)) {
+      const sz = attr.itemSize, arr = new attr.array.constructor(keep.length * 3 * sz);
+      keep.forEach((t, i) => arr.set(attr.array.subarray(t * 3 * sz, t * 3 * sz + 3 * sz), i * 3 * sz));
+      out.setAttribute(name, new THREE.BufferAttribute(arr, sz, attr.normalized));
+    }
+    return out;
   }
 
   buildWater() {
@@ -909,7 +936,14 @@ export class CityMode {
       if (Math.abs(s0 - C.arch) < HB.w / 2 + 0.5) continue;
       const p = MAP.hkPoint(s0 + 1);
       for (const side of [-1, 1]) {
-        const off = C.half + 1.2, x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
+        let off = C.half + 1.2, x = p.x - p.tz * side * off, z = p.z + p.tx * side * off;
+        // in Kurven: Mauerstück nach außen schieben, bis keine Ecke mehr in die Fahrbahn ragt
+        for (let it = 0; it < 6; it++) {
+          let dmin = Infinity;
+          for (const al of [-1.1, 1.1]) { const cx = x + p.tz * side * 1.2 + p.tx * al, cz = z - p.tx * side * 1.2 + p.tz * al; dmin = Math.min(dmin, MAP.hkProject(cx, cz).d); }
+          if (dmin >= C.half - 0.05) break;
+          off += C.half - dmin + 0.05; x = p.x - p.tz * side * off; z = p.z + p.tx * side * off;
+        }
         const wallTop = MAP.surface(x + p.tz * side * 1.2, z - p.tx * side * 1.2) + 0.15, bot = MAP.roadHeight(p.x, p.z, true) - 0.3;
         if (wallTop - bot < 0.6) continue;
         const yaw = Math.atan2(p.tx, p.tz);
@@ -922,21 +956,7 @@ export class CityMode {
         this.addBox(x, z, 1.3, 1.05, -Math.atan2(p.tz, p.tx), wallTop + 1.1);
       }
     }
-    // Stiege entlang der hohen Mauer (Seite Ortnergasse) vom Hohlweg hinauf
-    { const s1 = C.arch + 9, s2 = C.arch + 24, pa = MAP.hkPoint(s2), pb = MAP.hkPoint(s1), off = -(C.half - 0.9);
-      const ax = pa.x - pa.tz * off, az = pa.z + pa.tx * off, bx = pb.x - pb.tz * off, bz = pb.z + pb.tx * off;
-      const ya = MAP.roadHeight(pa.x, pa.z, true) + 0.2, yb = MAP.surface(bx - pb.tz * -4, bz + pb.tx * -4) - 0.1;
-      const n = Math.max(6, Math.round((yb - ya) / 0.17)), yaw = Math.atan2(bx - ax, bz - az), L = Math.hypot(bx - ax, bz - az);
-      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, hgt = (yb - ya) * (i + 1) / n + 0.4; box(ax + (bx - ax) * t, ya - 0.4 + hgt / 2, az + (bz - az) * t, 1.6, hgt, L / n + 0.02, yaw, stone); }
-      // Brüstung zur Straße hin
-      const px = (ax + bx) / 2 - pa.tz * 0.9 * Math.sign(-off), pz = (az + bz) / 2 + pa.tx * 0.9 * Math.sign(-off);
-      const pg = new THREE.BoxGeometry(0.3, 1, L).toNonIndexed(); pg.rotateY(yaw); pg.rotateX(0); pg.translate(px, (ya + yb) / 2 + 0.5, pz);
-      // schräg stellen
-      const pos = pg.attributes.position; for (let i = 0; i < pos.count; i++) { const t = ((pos.getX(i) - ax) * (bx - ax) + (pos.getZ(i) - az) * (bz - az)) / (L * L); pos.setY(i, pos.getY(i) - (ya + yb) / 2 + ya + (yb - ya) * Math.max(0, Math.min(1, t))); }
-      pg.computeVertexNormals(); plaster.push(pg);
-      this.roadList.push({ id: 'hkstiege', t: 'steps', w: 1.6, p: [[ax, az], [bx, bz]], bridge: 1, ya, yb, name: 'Stiege' });
-      this.roadIndex();
-    }
+    // (Stiege an der hohen Mauer entfernt: sie ragte in die Fahrbahn und war wie eine Wand im Weg)
     // Wandlaternen (grün, mit Schwanenhals) an der hohen Mauer
     const greenL = new THREE.MeshStandardMaterial({ color: 0x2f5a46, metalness: 0.5, roughness: 0.5 });
     this.lanternMat = this.lanternMat || new THREE.MeshStandardMaterial({ color: 0xfff1cc, emissive: 0xffd28a, emissiveIntensity: 0 });
@@ -1089,7 +1109,7 @@ export class CityMode {
       for (let i = 0; i < b.p.length - 1; i++) {
         const [ax, az] = b.p[i], [bx, bz] = b.p[i + 1], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.3) continue;
-        { let inUF = false; for (let t = 0; t <= 1.001; t += Math.min(1, 1 / Math.ceil(L))) { const x = ax + (bx - ax) * t, z = az + (bz - az) * t; if (MAP.ufProject(x, z).d < MAP.UF.edge + 0.8 && MAP.cutDepth(x, z) > 0.15) { inUF = true; break; } } if (inUF) continue; } // Unterführung hat eigene Mauern
+        { let inUF = false; for (let t = 0; t <= 1.001; t += Math.min(1, 1 / Math.ceil(L))) { const x = ax + (bx - ax) * t, z = az + (bz - az) * t; if ((MAP.ufProject(x, z).d < MAP.UF.edge + 0.8 || MAP.hkProject(x, z).d < MAP.HK_CUT.half + 1.5) && MAP.cutDepth(x, z) > 0.1) { inUF = true; break; } if (this.onCarriageway(x, z, -0.3)) { inUF = true; break; } } if (inUF) continue; } // Einschnitte haben eigene Mauern; Mauern quer über Fahrbahnen (Kartenfehler) weglassen
         const ya = height(ax, az), yb = height(bx, bz), y = Math.min(ya, yb);
         const hh = low ? 1.4 : h;
         const g = new THREE.BoxGeometry(L, hh + Math.abs(ya - yb) + 1, th);

@@ -251,6 +251,12 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.18.4 – Wand in der Hundskehle entfernt
+- Einfahrt vom Rathausplatz: Eine Mauer aus den Kartendaten (Rand des Rathausplatzes) stand quer über der abgesenkten Fahrbahn. Kartenmauern im Hohlweg, in der Unterführung oder quer über Fahrbahnen werden jetzt weggelassen.
+- Die Steintreppe an der hohen Mauer (ragte samt Brüstung in die Fahrbahn) ist entfernt.
+- Mauerstücke in der Kurve werden so weit nach außen gerückt, dass keine Ecke mehr in die Fahrbahn ragt.
+- Plätze und Parkplätze werden über Einschnitten nicht mehr als Platte gezeichnet.
+
 ## Version 2.18.3 – Start am iPad repariert
 - Das „Aufwärmen“ aus 2.18.1 zeichnete beim Start die ganze Stadt auf einmal (alle Bäume, alle Figuren, ohne Ausblenden) – das hat das iPad komplett hängen lassen. Jetzt werden nur noch die fehlenden Shader kurz vorbereitet (~0,1 s), nichts wird extra gezeichnet.
 - iPad/Tablet startet direkt auf der flüssigen Stufe 3 (etwas geringere Auflösung und Sichtweite für Details).
