@@ -146,6 +146,7 @@ function portraitRenderer() {
  * Rendert ein Modell in einer Pose zu einem Bild {img, w, h} – Ersatz für die 2D-Zeichnungen.
  * w/h in Punkten wie bei art.js.
  */
+const checkedOk = new Set();
 export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h = 118, yaw = 0.55) {
   const key = `${name}_${anim}_${frame}_${w}x${h}_${yaw}_${customKey(name)}`;
   if (portraitCache.has(key)) return portraitCache.get(key) || null;
@@ -183,8 +184,14 @@ export function portrait(name, anim = 'idle', frame = 0, frames = 1, w = 130, h 
   inst.dispose();
   // Sicherheitsnetz: leeres (durchsichtiges) Bild nie verwenden – sonst wäre z. B. ein Gegner unsichtbar.
   // Dann zeichnet das Spiel stattdessen die gemalte 2D-Figur.
-  const px2 = out.getContext('2d').getImageData(0, 0, W, H).data;
-  let opaque = 0; for (let i = 3; i < px2.length; i += 16) if (px2[i] > 40) opaque++;
+  // nur einmal je Figur und Bewegung prüfen (Auslesen bremst die Grafikkarte kurz aus)
+  const ck = name + '_' + anim;
+  let opaque = 99;
+  if (!checkedOk.has(ck)) {
+    const px2 = out.getContext('2d').getImageData(0, 0, W, H).data;
+    opaque = 0; for (let i = 3; i < px2.length; i += 16) if (px2[i] > 40) opaque++;
+    if (opaque >= 20) checkedOk.add(ck);
+  }
   if (opaque < 20) { portraitCache.set(key, null); console.warn('3D-Bild leer, nehme 2D-Figur:', name, anim, frame); return null; }
   const t = { img: out, w, h };
   portraitCache.set(key, t);

@@ -251,6 +251,11 @@ Lokal testen: `python3 -m http.server` im Ordner starten und `http://localhost:8
 - Gleiche Hinweise kommen nur noch begrenzt oft (meist 3×, der Cabrio-Wiesen-Hinweis 2×), nicht doppelt gleichzeitig.
 
 
+## Version 2.18.3 – Start am iPad repariert
+- Das „Aufwärmen“ aus 2.18.1 zeichnete beim Start die ganze Stadt auf einmal (alle Bäume, alle Figuren, ohne Ausblenden) – das hat das iPad komplett hängen lassen. Jetzt werden nur noch die fehlenden Shader kurz vorbereitet (~0,1 s), nichts wird extra gezeichnet.
+- iPad/Tablet startet direkt auf der flüssigen Stufe 3 (etwas geringere Auflösung und Sichtweite für Details).
+- 2D-Spiel: Die Prüfung gegen unsichtbare Gegner liest jedes Figurenbild nur noch einmal aus statt bei jedem Bild.
+
 ## Version 2.18.2 – unsichtbare Robo-Wespe behoben
 - Fehler im 2D-Spiel: Die Robo-Wespen (u. a. Level 2 über den Dächern nach dem ersten Checkpoint) wurden als leeres, durchsichtiges 3D-Bild gezeichnet – sie waren unsichtbar, konnten aber ein Leben kosten.
 - 3D-Figurenbilder werden jetzt mit der animierten Pose genau eingerahmt; ist ein Bild trotzdem leer, zeichnet das Spiel automatisch die gemalte 2D-Figur. So kann kein Gegner mehr unsichtbar sein.

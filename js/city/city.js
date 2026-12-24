@@ -291,7 +291,7 @@ export class CityMode {
     this.timeMode = sv.timeMode || 'echt';
     this.seasonMode = sv.seasonMode || 'echt';
     this.paused = false;
-    this.perfLevel = this.quality === 'schnell' ? 3 : IS_TABLET ? 2 : 0; this.perfMin = this.perfLevel === 0 ? 0 : 1; this.perf = PERF[this.perfLevel];
+    this.perfLevel = this.quality === 'schnell' || IS_TABLET ? 3 : 0; this.perfMin = this.perfLevel === 0 ? 0 : 2; this.perf = PERF[this.perfLevel]; // iPad: von Anfang an auf flüssig
     this.messages = [];
     this.t = 0;
     this.setupRenderer();
@@ -1380,7 +1380,7 @@ export class CityMode {
     this.buildParkedCars();
     this.buildRideables();
     this.loadAnimals();
-    requestAnimationFrame(() => { if (!this.dead) this.warmUp(); });
+    setTimeout(() => { if (!this.dead) this.warmUp(); }, 1500);
   }
 
   // Parkende Autos: entlang ruhiger Straßen (halb am Gehsteig, wie in der Altstadt üblich) und auf Parkplätzen
@@ -2361,19 +2361,17 @@ export class CityMode {
   /** Einmal alles sichtbar schalten und in ein winziges Bild zeichnen: Shader übersetzen und Modelle auf die
    *  Grafikkarte laden, solange noch der Ladebildschirm läuft – sonst hakt es später beim Herumlaufen. */
   warmUp() {
-    const r = this.renderer, hidden = [];
-    this.scene.traverse((o) => { if (!o.visible && (o.isMesh || o.isGroup || o.isInstancedMesh) && o !== this.snow) { hidden.push(o); o.visible = true; } });
+    // Nur Shader vorbereiten (im Hintergrund, wenn der Browser das kann) – nichts zeichnen, nichts hochladen.
+    // Früher wurde hier die ganze Stadt auf einmal gezeichnet: das hat das iPad beim Start komplett hängen lassen.
+    const r = this.renderer, shown = [];
+    if (this.treeCells) for (const c of this.treeCells.values()) if (c.model && !c.model.visible) { c.model.visible = true; shown.push(c.model); }
+    const done = () => { this.warmed = this.t || 0.01; };
     try {
-      r.compile(this.scene, this.camera);
-      const rt = this.warmRT = this.warmRT || new THREE.WebGLRenderTarget(64, 64);
-      const fc = []; this.scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { fc.push(o); o.frustumCulled = false; } });
-      r.setRenderTarget(rt); r.shadowMap.needsUpdate = true; r.render(this.scene, this.camera); r.setRenderTarget(null);
-      for (const o of fc) o.frustumCulled = true;
-    } catch (e) { console.warn('warmUp', e); }
-    for (const o of hidden) o.visible = false;
-    for (const d of this.details || []) d.on = undefined;
-    this.cullDetails(); this.treeLod();
-    this.warmed = this.t || 0.01;
+      r.compile(this.scene, this.camera); // nur die wenigen noch fehlenden Shader (Bäume) – einmal, kurz
+      done();
+    } catch (e) { console.warn('warmUp', e); done(); }
+    for (const o of shown) o.visible = false; // Programme sind angelegt, Sichtbarkeit sofort zurück
+    this.treeLod();
   }
 
   /** Baum- und Busch-Modelle werfen nur bei hoher Stufe Schatten (Schattenbild kostet sonst doppelt) */
